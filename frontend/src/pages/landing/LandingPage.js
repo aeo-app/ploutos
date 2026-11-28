@@ -9,13 +9,14 @@ import Studio from './components/Studio.jsx';
 import Autopilot from './components/Autopilot.jsx';
 import Demo from './components/Demo.jsx';
 import Features from './components/Features.jsx';
-import Pricing from './components/Pricing.jsx';
+import Pricing, { preloadPlans } from './components/Pricing.jsx';
 import Faq from './components/Faq.jsx';
 import Blog from './components/Blog.jsx';
 import Contact from './components/Contact.jsx';
 import Footer from './components/Footer.jsx';
 import { JsonLd } from '../../components/JsonLd';
 import { organizationSchema } from './schema';
+import { LANDING_NAV_EVENT, markLandingMounted } from './scrollUtils';
 
 import './LandingPage.css';
 
@@ -40,6 +41,8 @@ import './LandingPage.css';
   AuthContext marks the user as authenticated (`authScreen === null`),
   App.js renders the existing application instead of this page.
 */
+export const HOME_TITLE = 'AEO-APP.ai — Track and improve your AI search visibility';
+
 // The top-bar tabs, each served at its own address. `route` is passed by the build-time pre-render; in the browser it is the address.
 export const SECTION_PAGES = {
   '/how-it-works': { title: 'How it works — AEO-APP.ai', description: 'See how AEO-APP.ai audits your AI search visibility, builds your content, and publishes it for you.' },
@@ -56,7 +59,50 @@ export function sectionRoute(route) {
 
 export function LandingPage({ initialPlans, initialPosts, route } = {}) {
   const { goScreen } = useAuth();
-  const section = sectionRoute(route);
+  // The address being shown. Tab links change it without reloading the site (see scrollUtils.goToLandingPage).
+  const [path, setPath] = React.useState(() => route || (typeof window !== 'undefined' ? window.location.pathname : '/'));
+  const [moves, setMoves] = React.useState(0);
+  const section = sectionRoute(path);
+
+  // Fetch the plans as soon as any landing page opens, so the Pricing tab has them ready.
+  React.useEffect(() => { if (!initialPlans) preloadPlans(); }, [initialPlans]);
+
+  React.useEffect(() => {
+    const unmark = markLandingMounted();
+    const onMove = () => { setPath(window.location.pathname); setMoves((n) => n + 1); };
+    window.addEventListener(LANDING_NAV_EVENT, onMove);
+    window.addEventListener('popstate', onMove);       // the browser's Back and Forward buttons
+    return () => {
+      unmark();
+      window.removeEventListener(LANDING_NAV_EVENT, onMove);
+      window.removeEventListener('popstate', onMove);
+    };
+  }, []);
+
+  // Go to the section named after "#" (e.g. /how-it-works#studio, or /#cta from the blog's footer).
+  // After moving to another tab without one, start at its top.
+  React.useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    const el = id ? document.getElementById(id) : null;
+    if (!el) {
+      if (moves) window.scrollTo(0, 0);
+      return undefined;
+    }
+    el.scrollIntoView({ block: 'start' });
+    // Sections above it (prices, blog posts) can finish loading afterwards and push it down: keep it in view for a moment,
+    // unless the visitor starts scrolling themselves.
+    const follow = new ResizeObserver(() => el.scrollIntoView({ block: 'start' }));
+    follow.observe(document.body);
+    const stop = () => follow.disconnect();
+    const timer = setTimeout(stop, 2500);
+    const userEvents = ['wheel', 'touchstart', 'keydown'];
+    userEvents.forEach((ev) => window.addEventListener(ev, stop, { once: true, passive: true }));
+    return () => {
+      clearTimeout(timer);
+      stop();
+      userEvents.forEach((ev) => window.removeEventListener(ev, stop));
+    };
+  }, [moves]);
 
   // Moving on to log in / sign up from a tab page: put the address back to "/" so the app does not sit under /pricing.
   const leave = (screen) => () => {
@@ -68,7 +114,7 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
   const handleStartTrial = leave('signup');
 
   React.useEffect(() => {
-    if (section && typeof document !== 'undefined') document.title = SECTION_PAGES[section].title;
+    if (typeof document !== 'undefined') document.title = section ? SECTION_PAGES[section].title : HOME_TITLE;
   }, [section]);
 
   if (section) {

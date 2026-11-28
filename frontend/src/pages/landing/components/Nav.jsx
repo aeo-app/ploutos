@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { followLandingLink } from '../scrollUtils';
 
 // Every tab is its own page with its own address (and is pre-rendered at build time, see scripts/prerender).
 export const NAV_LINKS = [
@@ -11,18 +12,19 @@ export const NAV_LINKS = [
 
 export default function Nav({ onSignIn, onGetStarted, active }) {
   const [open, setOpen] = useState(false);
+  const follow = (href) => (e) => { setOpen(false); followLandingLink(e, href); };
 
   return (
     <header className="ln-nav">
       <div className="ln-nav-row">
-        <a className="brand" href="/">
+        <a className="brand" href="/" onClick={follow('/')}>
           <img className="brand-mark" src="/aeo-logo.png" alt="" aria-hidden="true" />
           <span className="brand-name">AEO App</span>
         </a>
 
         <nav id="ln-menu" className={'menu' + (open ? ' open' : '')} aria-label="Main">
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={l.href} aria-current={active === l.href ? 'page' : undefined} className={active === l.href ? 'active' : undefined}>{l.label}</a>
+            <a key={l.href} href={l.href} onClick={follow(l.href)} aria-current={active === l.href ? 'page' : undefined} className={active === l.href ? 'active' : undefined}>{l.label}</a>
           ))}
           <button type="button" className="menu-login" onClick={() => { setOpen(false); onSignIn?.(); }}>Log in</button>
         </nav>

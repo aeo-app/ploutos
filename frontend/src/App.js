@@ -92,8 +92,10 @@ function Root() {
   // Not authenticated → show auth screens
   if (auth.authScreen !== null) {
     const AuthScreen = AUTH_SCREENS[auth.authScreen] || LoginPage;
+    // initial={false}: the first screen after a page load shows straight away. Fading it in from invisible
+    // hid the already-loaded page for a moment, which looked like a blink on every load.
     return (
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={auth.authScreen}
           initial={{ opacity: 0 }}

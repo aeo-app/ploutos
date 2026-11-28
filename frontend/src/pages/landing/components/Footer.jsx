@@ -1,4 +1,4 @@
-import { scrollToSection } from '../scrollUtils';
+import { followLandingLink, scrollToSection } from '../scrollUtils';
 
 function FootCol({ title, links }) {
   return (
@@ -11,7 +11,7 @@ function FootCol({ title, links }) {
               href={l.href}
               target={l.openInNewTab ? '_blank' : undefined}
               rel={l.openInNewTab ? 'noopener noreferrer' : undefined}
-              onClick={l.section ? (e) => scrollToSection(l.section, e) : undefined}
+              onClick={l.section ? (e) => scrollToSection(l.section, e) : l.openInNewTab ? undefined : (e) => followLandingLink(e, l.href)}
             >
               {l.label}
             </a>
