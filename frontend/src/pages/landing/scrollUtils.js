@@ -12,6 +12,8 @@
  * the real href still works via the browser's own anchor navigation —
  * removing the href entirely would break that fallback for no benefit.
  */
+import { INDUSTRY_PAGES } from './industries/industryPages';
+
 // Sections that live on their own page (the top-bar tabs). When the section is not on the page being viewed, go to its page.
 const SECTION_PAGE = { how: '/how-it-works', studio: '/how-it-works#studio', autopilot: '/how-it-works#autopilot', features: '/features', demo: '/features#demo', pricing: '/pricing', faq: '/faq', blog: '/blog', cta: '/#cta' };
 
@@ -25,7 +27,7 @@ export function scrollToSection(id, e) {
 
 // The landing pages are drawn by LandingPage itself, so moving between them needs no reload.
 // A reload re-downloads the whole app and redraws the page from scratch, which made every tab click blink.
-const LANDING_PATHS = new Set(['/', '/how-it-works', '/features', '/pricing', '/faq']);
+const LANDING_PATHS = new Set(['/', '/how-it-works', '/features', '/pricing', '/faq', ...Object.keys(INDUSTRY_PAGES)]);
 export const LANDING_NAV_EVENT = 'landing:navigate';
 
 const isLandingHref = (href) => typeof href === 'string' && href.startsWith('/')

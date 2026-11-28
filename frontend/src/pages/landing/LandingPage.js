@@ -17,6 +17,8 @@ import Footer from './components/Footer.jsx';
 import { JsonLd } from '../../components/JsonLd';
 import { organizationSchema } from './schema';
 import { LANDING_NAV_EVENT, markLandingMounted } from './scrollUtils';
+import { IndustryPage } from './industries/IndustryPage.jsx';
+import { INDUSTRY_PAGES, industryRoute } from './industries/industryPages';
 
 import './LandingPage.css';
 
@@ -51,6 +53,9 @@ export const SECTION_PAGES = {
   '/faq': { title: 'FAQ — AEO-APP.ai', description: 'Answers to common questions about AEO-APP.ai, AI search visibility, and how the platform works.' },
 };
 
+// Pages written for one industry (e.g. /for/moving-companies). Also pre-rendered at build time.
+export { INDUSTRY_PAGES };
+
 export function sectionRoute(route) {
   const raw = route || (typeof window !== 'undefined' ? window.location.pathname : '/');
   const p = String(raw).replace(/\/+$/, '') || '/';
@@ -63,6 +68,7 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
   const [path, setPath] = React.useState(() => route || (typeof window !== 'undefined' ? window.location.pathname : '/'));
   const [moves, setMoves] = React.useState(0);
   const section = sectionRoute(path);
+  const industry = industryRoute(path);
 
   // Fetch the plans as soon as any landing page opens, so the Pricing tab has them ready.
   React.useEffect(() => { if (!initialPlans) preloadPlans(); }, [initialPlans]);
@@ -111,8 +117,20 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
   const handleStartTrial = leave('signup');
 
   React.useEffect(() => {
-    if (typeof document !== 'undefined') document.title = section ? SECTION_PAGES[section].title : HOME_TITLE;
-  }, [section]);
+    if (typeof document === 'undefined') return;
+    document.title = section ? SECTION_PAGES[section].title : industry ? INDUSTRY_PAGES[industry].title : HOME_TITLE;
+  }, [section, industry]);
+
+  if (industry) {
+    return (
+      <div className="page landingPage">
+        <JsonLd data={organizationSchema} />
+        <Nav onSignIn={handleSignIn} onGetStarted={handleGetStarted} active={industry} />
+        <IndustryPage industry={INDUSTRY_PAGES[industry].key} onGetStarted={handleGetStarted} />
+        <Footer />
+      </div>
+    );
+  }
 
   if (section) {
     return (

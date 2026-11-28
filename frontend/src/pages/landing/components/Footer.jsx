@@ -35,6 +35,7 @@ export default function Footer() {
             { label: 'Content studio', href: '/how-it-works#studio' },
             { label: 'Features', href: '/features' },
             { label: 'Pricing', href: '/pricing' },
+            { label: 'For moving companies', href: '/for/moving-companies' },
           ]} />
           <FootCol title="Company" links={[
             { label: 'About', href: '#' },

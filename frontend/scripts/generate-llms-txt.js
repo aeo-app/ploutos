@@ -72,6 +72,7 @@ function generate() {
     '## Docs',
     '',
     `- [Homepage](${SITE_URL}/): product overview, pricing, and how the platform works.`,
+    `- [For moving companies](${SITE_URL}/for/moving-companies): how AEO-APP.ai helps movers get recommended by ChatGPT, Gemini and Google's AI answers.`,
     `- [Blog](${SITE_URL}/blog): articles on AEO, SEO, AI search visibility, and content strategy.`,
     '',
   ];

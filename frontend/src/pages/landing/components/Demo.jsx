@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { followLandingLink } from '../scrollUtils';
+
+// Industries that have their own page: picking one here offers a link to it.
+const INDUSTRY_PAGE = { movers: { href: '/for/moving-companies', label: 'See how we help moving companies' } };
 
 // Example results for a typical business in each industry (not live data).
 const DATA = [
@@ -98,6 +102,12 @@ export default function Demo({ onGetStarted }) {
                 aria-pressed={d.id === current} onClick={() => setCurrent(d.id)}>{d.name}</button>
             ))}
           </div>
+          {INDUSTRY_PAGE[active.id] && (
+            <a className="link-arrow industry" href={INDUSTRY_PAGE[active.id].href} onClick={(e) => followLandingLink(e, INDUSTRY_PAGE[active.id].href)}>
+              {INDUSTRY_PAGE[active.id].label}
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </a>
+          )}
           <a className="link-arrow" href="#audit" onClick={(e) => { e.preventDefault(); onGetStarted?.(); }}>
             Run it on my own website
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
