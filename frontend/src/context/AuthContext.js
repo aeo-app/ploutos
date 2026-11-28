@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useEffect, useRef } from 'react';
 import { getUserInfo } from '../api/authApi';
 
 const AuthCtx = createContext(null);
@@ -79,6 +79,8 @@ function getInitialAuthState() {
 function reducer(s, a) {
   switch (a.type) {
     case 'GO_SCREEN':       return { ...s, authScreen: a.screen };
+    // Browser Back / Forward between the home page and the sign-in screens. Ignored once signed in.
+    case 'HISTORY_SCREEN':  return s.authScreen === null || s.authScreen === a.screen ? s : { ...s, authScreen: a.screen };
     case 'SET_PENDING':     return { ...s, pendingEmail: a.email, pendingName: a.name ?? s.pendingName, pendingPassword: a.password ?? s.pendingPassword };
     case 'AUTHENTICATED':   return { ...s, authScreen: null, user: a.user };
     case 'LOGOUT':          return { ...init, authScreen: 'landing' };
@@ -91,6 +93,18 @@ export function AuthProvider({ children }) {
 
   // Removed only after the first render: React may run getInitialAuthState twice in development.
   useEffect(() => { try { sessionStorage.removeItem(OPEN_SCREEN_KEY); } catch { /* nothing to clear */ } }, []);
+
+  // Each sign-in screen (log in, sign up, verify, ...) gets its own browser history entry, so Back returns to the
+  // page or screen the visitor came from instead of only changing the address. Entries without a screen are the
+  // home page and its tabs.
+  const screenRef = useRef(auth.authScreen);
+  useEffect(() => { screenRef.current = auth.authScreen; }, [auth.authScreen]);
+  useEffect(() => {
+    if (screenRef.current) window.history.replaceState({ authScreen: screenRef.current }, '');
+    const onBackOrForward = (e) => dispatch({ type: 'HISTORY_SCREEN', screen: e.state?.authScreen || 'landing' });
+    window.addEventListener('popstate', onBackOrForward);
+    return () => window.removeEventListener('popstate', onBackOrForward);
+  }, []);
 
   const persistUser = useCallback((user) => {
     if (typeof window === 'undefined') return;
@@ -111,7 +125,13 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('user');
   }, []);
 
-  const goScreen     = useCallback(screen => dispatch({ type: 'GO_SCREEN', screen }), []);
+  const goScreen     = useCallback(screen => {
+    if (screen && screen !== screenRef.current && typeof window !== 'undefined') {
+      window.history.pushState({ authScreen: screen }, '', '/');
+    }
+    screenRef.current = screen;
+    dispatch({ type: 'GO_SCREEN', screen });
+  }, []);
   const setPending   = useCallback((email, name, password) => dispatch({ type: 'SET_PENDING', email, name, password }), []);
   const login        = useCallback(user => {
     persistUser(user);

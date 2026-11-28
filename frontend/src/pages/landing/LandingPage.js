@@ -104,11 +104,8 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
     };
   }, [moves]);
 
-  // Moving on to log in / sign up from a tab page: put the address back to "/" so the app does not sit under /pricing.
-  const leave = (screen) => () => {
-    if (section && typeof window !== 'undefined') window.history.replaceState(null, '', '/');
-    goScreen(screen);
-  };
+  // Log in / sign up open at "/" as a new history entry (see AuthContext.goScreen), so Back returns to this tab.
+  const leave = (screen) => () => goScreen(screen);
   const handleSignIn = leave('login');
   const handleGetStarted = leave('signup');
   const handleStartTrial = leave('signup');
