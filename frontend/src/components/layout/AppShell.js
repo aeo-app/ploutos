@@ -7,11 +7,13 @@ import { openPaywall, LAPSE_TEXT } from '../../utils/paywall';
 import { UnlockModal } from '../payment/UnlockModal';
 import { StarterPassStatus, usePassPrice } from '../payment/StarterPass';
 import { PagePickerModal } from '../canva/PagePickerModal';
+import { Icon } from '../../aeo/Icon';
 import { historyApi } from '../../api/historyApi';
 import { isActingAs } from '../../api/seoApi';
 import { consumeRememberedPage, peekAdminConnect, consumeConnectAttempt, markConnectInProgress, clearConnectInProgress } from '../../utils/oauthReturn';
 import '../../aeo/aeo.css';
 import '../../aeo/dashboard.css';
+import '../../aeo/dashHome.css';
 
 const FEATURE_LABEL = {
   competitors: 'competitor analysis', keywords: 'keyword data', profile: 'company profiles',
@@ -37,6 +39,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
   const [pagePickerToken, setPagePickerToken] = useState(null);
   const [disconnectedPlatforms, setDisconnectedPlatforms] = useState([]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [passHidden, setPassHidden] = useState(false);   // the Starter Pass offer, hidden for this visit only
   const { state, setRequest, setResultKey, clearPaymentRequired, toast, setAdmin, setPage } = useApp();
   const { lapsed, lapseReason, pass } = usePayment();
   const passPrice = usePassPrice();
@@ -205,15 +208,34 @@ export function AppShell({ children, profile, onEnterAdminView }) {
       <Sidebar open={open} onClose={() => setOpen(false)} />
       <div className="ae-main">
         <TopBar onMenu={() => setOpen(v => !v)} onEnterAdminView={onEnterAdminView} />
-        {pass?.eligible && !lapsed && !isActingAs() && (
-          <div className="ae-passbanner" data-testid="pass-banner">
-            <div className="ae-passbanner-txt">
-              <strong>You're on the Free plan.</strong>
-              <span>Unlock the <b>full audit</b>, <b>5 prompts</b>, <b>1 content strategy page</b>, <b>1 blog</b> and <b>1 week of posters and reels</b> with a one time payment {passPrice ? <> for just <b className="ae-passbanner-price">{passPrice.label}</b></> : ''}. No subscription.</span>
-            </div>
-            <button type="button" className="ae-passbanner-btn" data-testid="pass-banner-btn" onClick={() => openPaywall({ reason: 'pass' })}>Get the Starter Pass{passPrice ? ` · ${passPrice.label}` : ''}</button>
-          </div>
-        )}
+        {pass?.eligible && !lapsed && !isActingAs() && !passHidden && (() => {
+          const all = state.results.aeoPrompts?.prompts || [];
+          const openN = all.filter(p => !p.locked).length;
+          const partial = openN > 0 && all.length > openN;
+          const gets = [
+            partial ? `All ${all.length} questions unlocked` : 'Your full audit, every question',
+            'Your full report',
+            `Full content plans for ${pass.prompts || 5} questions you pick`,
+            '1 website page and 1 blog',
+            '1 week of posters and reels',
+          ];
+          return (
+            <section className="ae-passbanner" aria-label="Starter Pass offer" data-testid="pass-banner">
+              <span className="ae-passbanner-ico" aria-hidden="true"><Icon name="lock" size={20} /></span>
+              <div className="ae-passbanner-txt">
+                <strong>{partial ? `You're seeing ${openN} of your ${all.length} questions.` : "You're on the Free plan."}</strong>
+                <ul>{gets.map(g => <li key={g}><Icon name="check" size={14} />{g}</li>)}</ul>
+              </div>
+              <div className="ae-passbanner-cta">
+                <div className="ae-passbanner-col">
+                  <button type="button" className="ae-passbanner-btn" data-testid="pass-banner-btn" onClick={() => openPaywall({ reason: 'pass' })}>Get the Starter Pass{passPrice ? ` · ${passPrice.label}` : ''}</button>
+                  <span>One-time payment. No subscription.</span>
+                </div>
+                <button type="button" className="ae-passbanner-x" aria-label="Hide this offer for now" onClick={() => setPassHidden(true)}><Icon name="x" size={18} /></button>
+              </div>
+            </section>
+          );
+        })()}
         {pass?.active && !isActingAs() && <StarterPassStatus style={{ margin: '10px 20px 0' }} />}
         {lapsed && !isActingAs() && (
           <div className="ae-banner" role="alert" data-testid="lapsed-banner">

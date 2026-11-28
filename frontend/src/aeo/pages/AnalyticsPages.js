@@ -1,38 +1,48 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAeo, usePromptRows } from '../AeoContext';
 import { EmptyAnalysis, useCompetitorRows } from '../parts';
-import { PromptsCard, CompetitorsCard, IdeasCard, KpiCard, RealDataBadge, ResultBadge, checkedLine, deltaLine, RED, AMBER, GREEN } from '../dashParts';
+import { checkedLine } from '../dashParts';
+import { OverviewCard, NextStepsCard, QuestionsCard } from '../dashHome';
 import { Icon } from '../Icon';
 import { PromptsView } from '../PromptsView';
 import { ManageAccounts } from '../ManageAccounts';
 import { useSocialChannels } from '../social';
 import { usePayment } from '../../context/PaymentContext';
-import { BrandKitCard } from '../BrandKit';
-import { ENGINES, checkedAnswers, citedCount, hostOf, isReal, num, overallVis, sovRank, youSov } from '../utils';
+import { ENGINES, hostOf } from '../utils';
 
-const FIRST_REAL = { text: 'First check with real answers', color: '#6b6a85' };
-const band =(v, cuts, labels, colors) => { const i = v < cuts[0] ? 0 : v < cuts[1] ? 1 : 2; return { label: labels[i], color: colors[i] }; };
+const ENG_COLOR = ['#10a37f', '#1f8a9e', '#4f7cf7', '#ea4335'];
 
-/** The signed-in customer's company: logo, website, country, industry, plan. */
-function CompanyStrip({ onBrand }) {
-  const { state } = useApp();
-  const { isPaid, planName } = usePayment();
-  const { brand } = useAeo();
+/** The signed-in customer's company: logo, website, country, industry, the AI tools checked and the plan. */
+function CompanyStrip() {
+  const { state, setPage } = useApp();
+  const { isPaid, passActive, planName } = usePayment();
+  const { brand, analysis } = useAeo();
   const r = state.request;
   const domain = hostOf(r.url);
   const logo = brand.data?.logo_view_url;
+  const tools = analysis?.checked_engines?.length ? analysis.checked_engines : ENGINES;
   return (
     <div className="dv-card dv-strip" data-print-card data-testid="company-strip">
-      {logo ? <img className="dv-logo" src={logo} alt={`${r.company_name || 'Company'} logo`} /> : <div className="dv-logo ph">{(r.company_name || 'A').trim()[0]?.toUpperCase()}</div>}
-      <b>{r.company_name || 'Your business'}</b>
-      {domain && <a href={`https://${domain}`} target="_blank" rel="noreferrer"><Icon name="globe" size={15} />{domain}</a>}
-      {r.market && <span className="dv-mute"><Icon name="map-pin" size={15} />{r.market}</span>}
-      {r.industry && <span className="dv-mute"><Icon name="briefcase" size={15} />{r.industry}</span>}
+      {logo ? <img className="dv-logo" src={logo} alt={`${r.company_name || 'Company'} logo`} /> : <div className="dv-logo ph" aria-hidden="true">{(r.company_name || 'A').trim()[0]?.toUpperCase()}</div>}
+      <span className="dv-strip-id">
+        <b>{r.company_name || 'Your business'}</b>
+        <span className="dv-strip-meta">
+          {domain && <a href={`https://${domain}`} target="_blank" rel="noreferrer"><Icon name="globe" size={14} />{domain}</a>}
+          {r.market && <span><Icon name="map-pin" size={14} />{r.market}</span>}
+          {r.industry && <span><Icon name="briefcase" size={14} />{r.industry}</span>}
+        </span>
+      </span>
       <span className="dv-strip-r">
-        <span className="dv-tiny dv-trk">Tracking: {ENGINES.join(', ')}</span>
-        {brand.loaded && brand.complete && <button type="button" className="dv-link sm dv-nopr" onClick={onBrand}>Brand kit ✓</button>}
-        <span className="dv-plan">{isPaid ? `${planName || 'Paid'} plan` : 'Free plan'}</span>
+        <span className="dv-strip-eng">
+          <span className="lbl">{checkedLine(analysis) ? 'Checked on' : 'Tracking'}</span>
+          {tools.map(t => <span key={t} className="dv-echip"><i style={{ background: ENG_COLOR[ENGINES.indexOf(t)] || '#8e8da6' }} />{t}</span>)}
+        </span>
+        {isPaid
+          ? <span className="dv-plan paid">{planName || 'Paid'} plan</span>
+          : passActive
+            ? <span className="dv-plan">Starter Pass</span>
+            : <button type="button" className="dv-plan btn dv-nopr" onClick={() => { setPage('billing'); window.scrollTo(0, 0); }}>Free plan · Upgrade</button>}
       </span>
     </div>
   );
@@ -84,108 +94,65 @@ function SocialCard({ soc, onManage }) {
   const { setPage } = useApp();
   const { saved } = useAeo();
   const approved = Object.values(saved.post_state || {}).filter(s => s && s.approved && !s.published).length;
+  const on = soc.channels.filter(c => c.key === 'connected').length;
   return (
-    <section className="dv-card" data-print-card data-testid="social-card">
-      <div className="dv-row-t dv-shd" style={{ alignItems: 'center' }}>
-        <div className="dv-col" style={{ gap: 4 }}>
-          <span className="dv-h2">Your social media</span>
-          {approved > 0
-            ? <span className="dv-sub"><b style={{ color: '#1c1b3a' }}>{approved} post{approved === 1 ? '' : 's'} approved</b> · Open the calendar to publish</span>
-            : <a className="dv-flink" role="link" tabIndex={0} onClick={() => { setPage('aeoCalendar'); window.scrollTo(0, 0); }}>Review your posts in the calendar →</a>}
+    <section className="dv-card" aria-labelledby="dv-soc-h" data-print-card data-testid="social-card">
+      <div className="dv-row-t dv-shd" style={{ flexWrap: 'wrap', gap: '14px 24px' }}>
+        <div className="dv-col" style={{ gap: 6, flex: '1 1 360px' }}>
+          <h2 id="dv-soc-h" className="dv-h2 lg dv-soc-h">Your social media<span className={`dv-chip-s${on ? ' ok' : ''}`}>{on} of {soc.channels.length} connected</span></h2>
+          <p className="dv-sub" style={{ margin: 0, maxWidth: '64ch' }}>Connect your accounts once. Each week we make posters and reels for you. You approve them, and we publish them for you.</p>
+          {approved > 0 && <span className="dv-sub"><b style={{ color: '#14132b' }}>{approved} post{approved === 1 ? '' : 's'} approved</b> · <button type="button" className="dv-link sm dv-nopr" style={{ fontSize: 14 }} onClick={() => { setPage('aeoCalendar'); window.scrollTo(0, 0); }}>Open the calendar to publish</button></span>}
         </div>
         <div className="dv-nopr dv-social-act">
           <button type="button" className="dv-link" onClick={onManage} data-testid="manage-btn">Manage accounts</button>
-          <button type="button" className="dv-btn primary" onClick={() => { setPage('aeoCalendar'); window.scrollTo(0, 0); }}><Icon name="calendar-days" size={16} />Open calendar</button>
         </div>
       </div>
-      <div className="dv-chips">
+      <ul className="dv-chips">
         {soc.channels.map(c => (
-          <div key={c.id} className="dv-chip" data-testid={`chip-${c.id}`}>
-            <div className="dv-row-c" style={{ gap: 10, minWidth: 0 }}>
-              <div className="dv-ico" style={{ background: c.bg, color: c.fg }}><Icon name={c.icon} size={17} /></div>
+          <li key={c.id} className="dv-chip" data-testid={`chip-${c.id}`}>
+            <div className="dv-row-c" style={{ gap: 12, minWidth: 0 }}>
+              <div className="dv-ico lg" style={{ background: c.bg, color: c.fg }} aria-hidden="true"><Icon name={c.icon} size={18} /></div>
               <div className="dv-col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>{c.name}</span>
-                {c.key === 'connected' && <span className="dv-st" style={{ color: '#059669' }}><i />{c.account}</span>}
-                {c.key === 'connect' && <span className="dv-st" style={{ color: '#6b6a85' }}>Not connected</span>}
+                <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>{c.name}</span>
+                {c.key === 'connected' && <span className="dv-st b" style={{ color: '#067647' }}>{c.account}</span>}
+                {c.key === 'connect' && (c.foundUrl
+                  ? <span className="dv-st b" style={{ color: '#4338ca' }} title={c.foundUrl}>Found on your website</span>
+                  : <span className="dv-st" style={{ color: '#5f5e78' }}>Not connected</span>)}
                 {c.key === 'reconnect' && <span className="dv-st b" style={{ color: '#b45309' }}>Reconnect needed</span>}
                 {c.key === 'progress' && <span className="dv-st b" style={{ color: '#4f46e5' }}>In progress</span>}
               </div>
             </div>
-            {c.key === 'connect' && <button type="button" className="dv-btn chipb dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>{soc.connecting === c.id ? 'Opening…' : 'Connect'}</button>}
-            {c.key === 'reconnect' && <button type="button" className="dv-btn chipb warn dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>Reconnect</button>}
-            {c.key === 'progress' && <button type="button" className="dv-link sm dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>Try again</button>}
-          </div>
+            {c.key === 'connect' && <button type="button" className="dv-chip-btn dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>{soc.connecting === c.id ? 'Opening…' : 'Connect'}</button>}
+            {c.key === 'reconnect' && <button type="button" className="dv-chip-btn warn dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>Reconnect</button>}
+            {c.key === 'progress' && <button type="button" className="dv-chip-btn dv-nopr" disabled={soc.connecting === c.id} onClick={() => soc.connect(c)}>Try again</button>}
+            {c.key === 'connected' && <span className="dv-chip-ok"><Icon name="check" size={15} />Connected</span>}
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
 
 export function DashboardPage() {
-  const { state, setPage } = useApp();
-  const { analysis, prev, brand, loading } = useAeo();
-  const { rows } = usePromptRows();
+  const { analysis, loading } = useAeo();
   const soc = useSocialChannels();
   const [manage, setManage] = useState(false);
-  const [brandOpen, setBrandOpen] = useState(false);
-  const r = state.request;
-  const go = (id) => () => { setPage(id); window.scrollTo(0, 0); };
-
-  const real = rows.filter(isReal);
-  // The first analysis with real answers isn't compared with an older estimated one: they measured different things.
-  const firstReal = !!checkedLine(analysis) && !!prev && !checkedLine(prev);
-  const before = firstReal ? null : prev;
-  const sinceLast = (cur, was, unit) => (firstReal ? FIRST_REAL : deltaLine(cur, was, unit));
-  const vis = overallVis(analysis?.prompts), pvis = overallVis(before?.prompts);
-  const sov = youSov(analysis), psov = youSov(before), rk = sovRank(analysis);
-  const cited = citedCount(analysis?.prompts), pcited = before ? citedCount(before.prompts) : null;
-  const top5 = (analysis?.prompts || []).filter(p => isReal(p)).slice(0, 5);
-  const covered = top5.filter(p => p.engines.some(e => e != null && e !== 0)).length;
-  const totalAnswers = checkedAnswers(real);
-  const da = state.results.domainAuthority || state.results.fullReport?.domain_authority_strategy;
-  const site = analysis?.website;   // real backlink data (DataForSEO) measured in the latest analysis
-  const daNow = site ? site.score : da?.current_da != null ? Number(da.current_da) : null;
-  const co = r.company_name || 'your business';
-
-  const visB = vis == null ? null : band(vis, [20, 50], ['Low', 'Fair', 'Good'], [RED, AMBER, GREEN]);
-  const visText = vis == null ? '' : `${vis < 20 ? 'AI tools rarely recommend you yet.' : vis < 50 ? 'AI tools sometimes recommend you.' : 'AI tools often recommend you.'} You appear in ${covered} of ${top5.length} top questions.`;
-  const sovColor = rk && rk.rank === 1 ? GREEN : AMBER;
-  const citeB = cited === 0 ? { label: 'None yet', color: RED } : cited / Math.max(totalAnswers, 1) < 0.25 ? { label: 'A few', color: AMBER } : { label: 'Often', color: GREEN };
-  // Real backlink scores run lower than the old estimates (a large established agency scores about 35), so their bands are lower.
-  const daB = daNow == null ? null : band(daNow, site ? [20, 40] : [40, 60], ['Needs work', 'Fair', 'Strong'], [AMBER, AMBER, GREEN]);
+  const questionsRef = useRef(null);
+  // "Choose questions" in the next steps scrolls to the questions list.
+  const chooseQuestions = () => {
+    const reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    questionsRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  };
 
   return (
     <div className="dv-page">
-      <CompanyStrip onBrand={() => setBrandOpen(v => !v)} />
-      <BrandKitCard key={brandOpen ? 'open' : 'closed'} hideWhenReady defaultOpen={brandOpen} onClose={() => setBrandOpen(false)} />
-
+      <CompanyStrip />
       {loading ? <RunningCard /> : !analysis ? <FirstRun /> : (
         <>
-          <section className="dv-kpis">
-            <KpiCard title="AI visibility" value={vis ?? '—'} unit="/100" label={visB?.label} labelColor={visB?.color} delta={sinceLast(vis, pvis)} pct={vis || 0} barColor={visB?.color} text={visText}
-              linkText="View all prompts →" onLink={go('aeoPrompts')} badge={<ResultBadge analysis={analysis} />} />
-            <KpiCard title="Share of voice" badge={<ResultBadge analysis={analysis} />} value={sov != null ? sov + '%' : '—'} label={rk ? `#${rk.rank} of ${rk.of}` : ''} labelColor={sovColor} delta={sinceLast(sov, psov, '%')} pct={sov || 0} barColor={sovColor}
-              text={`How often AI suggests you vs your competitors${r.market ? ` in ${r.market}` : ''}.`} linkText="View all competitors →" onLink={go('aeoCompetitors')} />
-            <KpiCard title="Times AI linked to you" badge={<ResultBadge analysis={analysis} />} value={cited} unit={` of ${totalAnswers}`} label={citeB.label} labelColor={citeB.color} delta={sinceLast(cited, pcited)} pct={totalAnswers ? cited / totalAnswers * 100 : 0} barColor={citeB.color}
-              text="Answers where an AI tool linked to your website." linkText="View all prompts →" onLink={go('aeoPrompts')} />
-            {daNow == null ? (
-              <KpiCard title="Website strength" sub="Domain Authority" text="How much Google and AI trust your website." >
-                <span className="dv-notchecked">Not checked yet</span><div className="dv-meter" />
-                <button type="button" className="dv-btn dv-nopr" style={{ marginTop: 12, alignSelf: 'flex-start' }} onClick={go('da')}>Check now</button>
-              </KpiCard>
-            ) : (
-              <KpiCard title="Website strength" sub={site ? 'From the websites that link to you' : 'Domain Authority'} value={daNow} unit="/100" label={daB.label} labelColor={daB.color}
-                delta={{ text: site ? `${num(site.linking_sites)} website${site.linking_sites === 1 ? '' : 's'} link to you` : 'Latest check', color: '#6b6a85' }} pct={daNow} barColor={daB.color}
-                badge={site ? <RealDataBadge title="Measured from real backlink data (DataForSEO): how many websites link to yours, and how strong they are." /> : undefined}
-                text="How much Google and AI trust your website." linkText="Go to Domain Authority →" onLink={go('da')} />
-            )}
-          </section>
+          <OverviewCard />
+          <NextStepsCard soc={soc} onManage={() => setManage(true)} onChoose={chooseQuestions} />
+          <QuestionsCard sectionRef={questionsRef} />
           <SocialCard soc={soc} onManage={() => setManage(true)} />
-          <PromptsCard />
-          <div className="dv-two">
-            <CompetitorsCard />
-            <IdeasCard soc={soc} />
-          </div>
         </>
       )}
       {manage && <ManageAccounts soc={soc} onClose={() => setManage(false)} />}

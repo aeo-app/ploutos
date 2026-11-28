@@ -94,6 +94,8 @@ export const aeoApi = {
   downloadBlob:(url) => fetchImageBlob("/aeo/image-download", { url }),
   editPost:    (prompt, channel, index, post, cycle = 0) => call("PUT", "/social-post", { prompt, channel, index, post, cycle }),
   teamIndex:   () => call("GET", "/team-index"),
+  // What has already been generated (content plans, blogs, pages, calendars). Read-only; drives "Your next steps".
+  contentStatus: () => call("GET", "/content-status"),
   analysisQuota: () => call("GET", "/analysis-quota"),
   // Brand kit — logo + contact details printed on every generated image / Short
   getBrand:    () => call("GET", "/brand"),

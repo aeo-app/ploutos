@@ -5,6 +5,7 @@ import { useViewAs } from '../../context/ViewAsContext';
 import { useAeo } from '../../aeo/AeoContext';
 import { Icon } from '../../aeo/Icon';
 import { fmtDate } from '../../aeo/utils';
+import { HowItWorksModal } from '../../aeo/HowItWorks';
 
 const META = {
   home:           ['Dashboard', 'How AI answer engines see your business'],
@@ -38,6 +39,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
   const locked = !!quota && quota.can_run === false;
   const lockedUntil = locked && quota.next_available ? new Date(quota.next_available).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
   const [menuOpen, setMenuOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false);     // the "How it works" explainer on the dashboard
 
   const [title, sub] = META[state.page] || META.home;
   const viewAs = useViewAs();               // admin inside a customer's app: show the customer, not the admin
@@ -78,7 +80,12 @@ export function TopBar({ onMenu, onEnterAdminView }) {
           <div className="av ae-user-wrap">{avatar}</div>
         </div>
         <div className="ae-head-l">
-          <div className="ae-head-t"><h1>Welcome back</h1><span className="ae-head-sub">How {state.request.company_name || 'your business'} shows up in AI search, and what's going out on your social media.</span></div>
+          <div className="ae-head-t">
+            <div className="dv-title-row">
+              <h1>Welcome back</h1>
+              <button type="button" className="dv-howbtn dv-nopr" onClick={() => setHowOpen(true)} aria-haspopup="dialog" data-testid="how-it-works-btn"><Icon name="info" size={16} />How it works</button>
+            </div>
+            <span className="ae-head-sub">How {state.request.company_name || 'your business'} shows up in AI search, and what's going out on your social media.</span></div>
         </div>
         <div className="ae-head-r">
           {upd && <span className="dv-upd">{upd}</span>}
@@ -87,6 +94,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
           {analysis && <button type="button" className="dv-hbtn dv-nopr" onClick={() => window.print()} data-testid="dl-pdf-dash"><Icon name="download" size={15} />Download PDF</button>}
           <span className="dv-nopr dv-av-d">{avatar}</span>
         </div>
+        {howOpen && <HowItWorksModal onClose={() => setHowOpen(false)} />}
       </header>
     );
   }

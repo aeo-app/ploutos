@@ -53,6 +53,7 @@ from models.aeo_models import (
     BlogTopicIdea,
     AeoBlogDraftRequest,
     AeoBlogDraftResponse,
+    AeoContentStatus,
     AeoPromptsRequest,
     AeoSocialRequest,
     AeoSocialResponse,
@@ -1039,3 +1040,46 @@ def team_index(user_id: str = Depends(get_current_user_id)):
         elif c["kind"] in ("social", "strategy"):
             out[c["kind"]].append(d.get("prompt", ""))
     return out
+
+
+def _uniq(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in items:
+        t = str(t or "").strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out
+
+
+@router.get("/content-status", response_model=AeoContentStatus,
+            summary="What has already been generated for this customer (content plans, blogs, pages, calendars). Never generates.")
+def content_status(user_id: str = Depends(get_current_user_id)):
+    """Read-only. Worked out from the content already saved, so customers who made content before this
+    existed are counted too, and nothing is written."""
+    plans, previews, calendars, seo = [], [], [], []
+    blogs = pages = 0
+    for c in list_aeo_content(user_id):
+        d, kind = c.get("data") or {}, c.get("kind", "")
+        prompt = str(d.get("prompt", "")).strip()
+        if kind == "strategy" and prompt:
+            (previews if d.get("limited") else plans).append(prompt)
+        elif kind == "social" and prompt and not d.get("limited"):
+            calendars.append(prompt)
+        elif kind == "blog":
+            blogs += 1
+        elif kind in ("pillar", "seopage", "seocontent"):
+            pages += 1
+        elif kind == "seo":
+            seo.append(str(d.get("keyword", "")).strip())
+    plans = _uniq(plans)
+    have = {p.lower() for p in plans}
+    return AeoContentStatus(
+        content_plans=plans,
+        content_plan_previews=[p for p in _uniq(previews) if p.lower() not in have],
+        social_calendars=_uniq(calendars),
+        blogs=blogs,
+        pages=pages,
+        seo_keywords=_uniq(seo),
+    )
