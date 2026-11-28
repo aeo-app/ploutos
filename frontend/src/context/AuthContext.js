@@ -41,6 +41,25 @@ function getStoredUser() {
   }
 }
 
+// The blog page is outside the app. Its "Log in" / "Get free audit" buttons go to the home page and leave a note here
+// saying which screen to open, so the visitor lands straight on log in or sign up.
+const OPEN_SCREEN_KEY = 'aeo:open-screen';
+const OPENABLE_SCREENS = new Set(['login', 'signup']);
+
+export function openAuthScreen(screen) {
+  try { sessionStorage.setItem(OPEN_SCREEN_KEY, screen); } catch { /* storage blocked: the home page opens instead */ }
+  window.location.assign('/');
+}
+
+function screenToOpen() {
+  try {
+    const screen = sessionStorage.getItem(OPEN_SCREEN_KEY);
+    return OPENABLE_SCREENS.has(screen) ? screen : null;
+  } catch {
+    return null;
+  }
+}
+
 function getInitialAuthState() {
   if (typeof window === 'undefined') return { ...init };
 
@@ -52,7 +71,7 @@ function getInitialAuthState() {
 
   return {
     ...init,
-    authScreen: hasValidSession ? null : 'landing',
+    authScreen: hasValidSession ? null : (screenToOpen() || 'landing'),
     user: hasValidSession ? getStoredUser() : null,
   };
 }
@@ -69,6 +88,9 @@ function reducer(s, a) {
 
 export function AuthProvider({ children }) {
   const [auth, dispatch] = useReducer(reducer, undefined, getInitialAuthState);
+
+  // Removed only after the first render: React may run getInitialAuthState twice in development.
+  useEffect(() => { try { sessionStorage.removeItem(OPEN_SCREEN_KEY); } catch { /* nothing to clear */ } }, []);
 
   const persistUser = useCallback((user) => {
     if (typeof window === 'undefined') return;
