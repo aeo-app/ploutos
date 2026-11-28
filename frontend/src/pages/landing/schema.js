@@ -15,7 +15,7 @@ export const organizationSchema = {
   name: 'AEO-APP.ai',
   url: SITE_URL,
   logo: `${SITE_URL}/aeo-logo.png`,
-  description: "AEO-APP.ai tracks a business's visibility across AI answer engines (ChatGPT, Perplexity, Google AI Overviews) and generates the site fixes, content, and social posts needed to close the gap.",
+  description: "AEO-APP.ai tracks a business's visibility across AI answer engines (ChatGPT, Gemini, Claude, Google AI Overviews) and generates the site fixes, content, and social posts needed to close the gap.",
 };
 
 /**

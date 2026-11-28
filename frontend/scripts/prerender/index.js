@@ -124,7 +124,7 @@ async function main() {
   );
   writeRouteHtml('/', injectIntoTemplate(template, landingHtml, {
     title: 'AEO-APP.ai — Track and improve your AI search visibility',
-    description: 'Track your brand across ChatGPT, Perplexity, and Google AI Overviews, then ship the content and technical fixes that move you into the answer.',
+    description: 'Track your brand across ChatGPT, Gemini, Claude and Google AI Overviews, then ship the content and technical fixes that move you into the answer.',
   }));
 
   // 1b. The top-bar tabs, each as its own page: /how-it-works, /features, /pricing, /faq

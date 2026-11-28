@@ -1,18 +1,18 @@
 import { SectionHead } from './ui';
 
 const STEPS = [
-  { title: 'Audit & discover', text: 'We study your website, your competitors and the questions your customers ask Google and AI.' },
-  { title: 'Create content', text: 'We turn those questions into blogs, images, posters and reels, in your brand style.' },
-  { title: 'Auto-publish', text: 'Posts go out on schedule to every channel, automatically or after you tap approve.' },
-  { title: 'Track & grow', text: 'Watch your AI visibility and bookings grow, and see which content brings in guests.' },
+  { title: 'See what AI says', text: 'We ask ChatGPT, Gemini, Claude and Google’s AI answers the questions your customers really ask, and see who they recommend.' },
+  { title: 'Find the gaps', text: 'See which competitors AI picks instead of you, the websites it learns from, and what your own website is missing.' },
+  { title: 'Create & publish', text: 'We make the pages, blogs, posters and reels that answer those questions. You approve, and we post them on schedule.' },
+  { title: 'Track every month', text: 'Every month we check again, so you can see your progress in AI answers, on Google and against competitors.' },
 ];
 
 export default function HowItWorks() {
   return (
     <section id="how" className="sec">
       <div className="sec-in">
-        <SectionHead center eyebrow="How it works" title="From your website to a complete marketing plan, in four steps."
-          lead="We handle the whole process, so you can focus on running your business." />
+        <SectionHead center eyebrow="How it works" title="How we get AI to recommend your business."
+          lead="People now ask AI where to go, and AI answers with just a few names. We help make yours one of them, in four simple steps." />
         <div className="steps">
           {STEPS.map((s, i) => (
             <div className="step" key={s.title}>

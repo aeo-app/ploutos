@@ -90,8 +90,8 @@ export default function Demo({ onGetStarted }) {
       <div className="sec-in split top">
         <div className="split-copy">
           <p className="eyebrow">See it in action</p>
-          <h2>Try AEO App for your business.</h2>
-          <p className="lead">Pick a business type to see what customers ask AI, whether a typical business shows up, and the content we'd create first.</p>
+          <h2>See what AI says about businesses like yours.</h2>
+          <p className="lead">Pick a business type to see the questions customers ask AI, whether a typical business gets mentioned, and the first content we’d create to change that.</p>
           <div role="group" aria-label="Choose an industry" className="pills">
             {DATA.map((d) => (
               <button key={d.id} type="button" className={'pill-btn' + (d.id === current ? ' on' : '')}

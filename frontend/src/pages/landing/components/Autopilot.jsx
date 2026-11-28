@@ -3,8 +3,9 @@ import { CheckIcon } from './ui';
 const A = '/assets/landing';
 
 const BENEFITS = [
-  'Reels resized for Instagram, Facebook and YouTube Shorts',
-  'Weekly Google Business Profile offers keep you active on Maps',
+  'A full month of posts and reels, planned in one calendar',
+  'Each post sized and captioned for Instagram, Facebook, LinkedIn, YouTube Shorts and Google Business',
+  'Regular Google Business posts keep you active on Google Maps',
   'Edit any caption or image before it goes live',
 ];
 
@@ -22,8 +23,8 @@ export default function Autopilot() {
       <div className="sec-in split">
         <div className="split-copy">
           <p className="eyebrow">Auto-publishing</p>
-          <h2>Your whole week of posting, done.</h2>
-          <p className="lead">Connect your accounts once. We schedule every post at the right time, on the right channel, in the right format. You stay in control: let it run, or approve each post with one tap.</p>
+          <h2>Your social media, planned and posted for you.</h2>
+          <p className="lead">Connect your accounts once. We plan your posts for the month and publish each one on the right day, on the right channel. You stay in control: nothing goes live until you approve it.</p>
           <ul className="ticks col">
             {BENEFITS.map((b) => <li key={b}><CheckIcon />{b}</li>)}
           </ul>

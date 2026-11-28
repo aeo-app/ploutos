@@ -3,10 +3,16 @@ import { motion } from 'framer-motion';
 import s from './Auth.module.css';
 import aeoIcon from '../../assets/screens/aeo-icon.png';
 
+// Same line icons as the landing page's Features cards.
+const ICON = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+
 const FEATURES = [
-  { icon: '⚔', title: 'Answer-Engine Ranking', text: 'See where you surface across ChatGPT, Perplexity, Claude & Gemini' },
-  { icon: '🔑', title: 'Citation Tracking',     text: 'Daily crawls of the sources every engine cites' },
-  { icon: '📈', title: 'Content Automation',    text: 'Audits, briefs & social posts shipped on a schedule' },
+  { title: 'AI visibility check', text: 'See if ChatGPT, Gemini, Claude and Google AI Overviews recommend you.',
+    icon: <svg {...ICON}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg> },
+  { title: 'Competitors & sources', text: 'See who AI recommends instead of you, and the websites it learns from.',
+    icon: <svg {...ICON}><path d="M18 20V10M12 20V4M6 20v-6" /></svg> },
+  { title: 'Content made & posted', text: 'Blogs, posters and reels for your brand, posted after you approve.',
+    icon: <svg {...ICON}><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg> },
 ];
 
 /** The AEO icon, used wherever the sign-in pages used to show a search icon. */
@@ -47,13 +53,13 @@ export function AuthLayout({ children }) {
           <span className={s.brandGrad}>not just the links</span>
         </h1>
         <p className={s.brandDesc}>
-          Audit, track and automate your visibility across every AI model — ChatGPT, Claude, Perplexity and Gemini.
+          See if AI tools recommend your business, find out why competitors win, and get the content that fixes it.
         </p>
 
         {/* Features */}
         <div className={s.features}>
           {FEATURES.map(f => (
-            <div key={f.icon} className={s.feature}>
+            <div key={f.title} className={s.feature}>
               <div className={s.featureIcon}>{f.icon}</div>
               <div className={s.featureText}>
                 <span className={s.featureTitle}>{f.title}</span>

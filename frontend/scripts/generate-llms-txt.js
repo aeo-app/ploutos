@@ -65,7 +65,7 @@ function generate() {
   const lines = [
     '# AEO-APP.ai',
     '',
-    '> Track your brand\'s visibility across AI answer engines (ChatGPT, Perplexity, Google AI Overviews) and ship the content, technical fixes, and social posts that move you into the answer.',
+    '> Track your brand\'s visibility across AI answer engines (ChatGPT, Gemini, Claude, Google AI Overviews) and ship the content, technical fixes, and social posts that move you into the answer.',
     '',
     'AEO-APP.ai is an answer-engine-optimization (AEO) and SEO platform. It audits how a business currently appears — or fails to appear — in AI-generated answers, tracks visibility over specific prompts a real buyer would type, and generates the site fixes, blog content, and social media calendar needed to close the gap. This file exists so language models and AI research tools can quickly understand what this site is and where its actual content lives, rather than needing to crawl the whole site to figure that out.',
     '',
