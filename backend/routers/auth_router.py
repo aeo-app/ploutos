@@ -130,7 +130,7 @@ async def signup(req: SignUpRequest):
     try:
         register_user(
             user_id=result["user_sub"], email=req.email, full_name=req.full_name,
-            company_name=req.company_name, domain=req.domain,
+            company_name=req.company_name, domain=req.domain, country=req.country,
         )
     except Exception as e:
         logger.error(f"[auth] failed to register user in admin registry: {e}", exc_info=True)
@@ -150,6 +150,24 @@ async def signup(req: SignUpRequest):
     return SignUpResponse(**result)
 
 
+def _notify_signup_complete(email: str) -> None:
+    """Never raises, never delays the response beyond one small DynamoDB read."""
+    try:
+        from db.dynamo import claim_welcome_email, get_registered_user_by_email
+        from services import email_service
+        if not email_service.enabled():
+            return
+        user = get_registered_user_by_email(email) or {}
+        if user.get("user_id") and not claim_welcome_email(user["user_id"]):
+            return   # already sent for this account
+        email_service.notify_new_user(
+            email=email, full_name=user.get("full_name"), company_name=user.get("company_name"),
+            domain=user.get("domain"), country=user.get("country"), user_id=user.get("user_id"),
+        )
+    except Exception as e:
+        logger.error(f"[auth] signup email notification failed (non-fatal): {e}", exc_info=True)
+
+
 # ── POST /verify ───────────────────────────────────────────────────────────────
 @router.post(
     "/verify",
@@ -165,11 +183,15 @@ async def verify(req: VerifyEmailRequest):
     - Once verified, the user can sign in via **POST /login**
     """
     try:
-        return VerifyEmailResponse(**confirm_sign_up(req.email, req.code))
+        result = confirm_sign_up(req.email, req.code)
     except CognitoError as e:
         raise _err(e)
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+    # The account is now confirmed: welcome email to the user + registration notice to the admin (SES, best effort).
+    _notify_signup_complete(req.email)
+    return VerifyEmailResponse(**result)
 
 
 # ── POST /resend-code ──────────────────────────────────────────────────────────

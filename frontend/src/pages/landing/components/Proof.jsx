@@ -16,7 +16,7 @@ export default function Proof() {
         <div className="proof-card">
           <div>
             <p className="big">
-              AEO-APP.AI is already running growth for paying customers across Singapore and
+              AEO-APP.com is already running growth for paying customers across Singapore and
               India. We're early — which means founders get direct access to the team building
               the product.
             </p>

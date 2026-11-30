@@ -29,6 +29,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from db import list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid
+from services.payment_notifications import notify_payment_success
 from services.airwallex_service import (
     AirwallexError,
     PAID_ACCESS_DAYS,
@@ -130,6 +131,7 @@ def process_due_renewals() -> int:
             if status in RENEWAL_SUCCESS_STATUSES:
                 set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id), plan=plan_id, currency=currency)
                 set_payment_details(intent["id"], activated_at=datetime.now(timezone.utc).isoformat())   # so the webhook doesn't extend access a second time
+                notify_payment_success({"payment_intent_id": intent["id"]})   # receipt + admin notice, once
                 set_renewal_status(user_id, "succeeded")
                 logger.info(f"[renewal] user={user_id} renewed successfully, plan={plan_id}, {amount} {currency}")
             else:

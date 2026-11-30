@@ -174,6 +174,26 @@ def update_payment_intent_status(payment_intent_id: str, status: str) -> Optiona
         raise
 
 
+def claim_payment_emails(payment_intent_id: str) -> bool:
+    """Atomically mark that the payment emails were sent. True only for the first caller, so the webhook, the
+    status poll and the renewal job can never send the same receipt twice."""
+    item = get_payment_intent(payment_intent_id)
+    if not item:
+        return False
+    try:
+        _get_payments_table().update_item(
+            Key={"PK": item["PK"], "SK": item["SK"]},
+            UpdateExpression="SET emails_sent_at = :t",
+            ConditionExpression="attribute_not_exists(emails_sent_at)",
+            ExpressionAttributeValues={":t": _now_iso()},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            logger.error(f"[payments_dynamo] claim_payment_emails failed: {e.response['Error']}")
+        return False
+
+
 def mark_webhook(payment_intent_id: str, event_type: str, status: str) -> None:
     """Remember the latest webhook Airwallex sent for this payment. A confirmed SUCCEEDED is never overwritten by a late event."""
     item = get_payment_intent(payment_intent_id)

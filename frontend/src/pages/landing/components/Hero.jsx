@@ -17,7 +17,7 @@ export default function Hero({ onGetStarted }) {
       <div className="hero-in">
         <div className="hero-copy">
           <p className="eyebrow">Your AI marketing team</p>
-          <h1>Get found on ChatGPT, Google <span className="accent">and everywhere.</span></h1>
+          <h1>Track and improve <span className="accent">your AI search visibility</span></h1>
           <p className="hero-lede">
             AEO App creates your images, reels and posts, publishes them to Google Business Profile,
             Instagram, Facebook, YouTube and LinkedIn, and makes sure AI search recommends your business.

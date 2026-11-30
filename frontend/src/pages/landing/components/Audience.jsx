@@ -25,7 +25,7 @@ export default function Audience() {
             <h3>Ready to go, right now.</h3>
             <p>
               Built for teams without a dedicated marketing hire. You choose the prompts that
-              matter to your business — AEO-APP.AI runs the audit, fixes what it can, and keeps
+              matter to your business — AEO-APP.com runs the audit, fixes what it can, and keeps
               your social channels posting on schedule and on-brand, without adding headcount.
             </p>
             <span className="pill">Available now</span>

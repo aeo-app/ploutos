@@ -58,6 +58,7 @@ from services.airwallex_service import (
 from services.cognito_service import get_user_country_from_token
 from core import starter_pass
 from services import payment_outcome
+from services.payment_notifications import notify_payment_success
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,13 @@ def _amount_matches(record: dict, live: dict) -> bool:
 
 
 def _activate(record: dict) -> None:
-    """Switch the plan on for a confirmed payment. Applied once per payment (webhook and status poll both come here)."""
+    """Switch the plan on for a confirmed payment, then send the confirmation emails (each once per payment)."""
+    _activate_core(record)
+    notify_payment_success(get_payment_intent(record["payment_intent_id"]) or record)
+
+
+def _activate_core(record: dict) -> None:
+    """Applied once per payment (webhook and status poll both come here)."""
     pid = record["payment_intent_id"]
     if record.get("plan_id") == starter_pass.PASS_PLAN_ID:
         starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency")))

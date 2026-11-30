@@ -1214,7 +1214,7 @@ def _admin_role_sk() -> str:
     return "ADMIN_ROLE"
 
 
-def register_user(*, user_id: str, email: str, full_name: str, company_name: str, domain: str) -> None:
+def register_user(*, user_id: str, email: str, full_name: str, company_name: str, domain: str, country: str = "") -> None:
     """Called at signup (always) and at login (as a backfill for accounts
     that existed before this registry did) — safe to call repeatedly,
     preserves the original created_at rather than bumping it on every login.
@@ -1237,6 +1237,7 @@ def register_user(*, user_id: str, email: str, full_name: str, company_name: str
         "full_name": full_name,
         "company_name": company_name,
         "domain": domain,
+        **({"country": country} if country else ({"country": existing["country"]} if existing and existing.get("country") else {})),
         "created_at": existing["created_at"] if existing else _now_iso(),
     }
     try:
@@ -1260,6 +1261,43 @@ def get_registered_user(user_id: str) -> Optional[dict]:
     except ClientError as e:
         logger.error(f"[dynamo] get_registered_user failed: {e.response['Error']}")
         return None
+
+
+def get_registered_user_by_email(email: str) -> Optional[dict]:
+    """Find a registered user by email (case-insensitive) in the registry partition. Used to look up the signup
+    details after the email is verified, because the verify call only carries the email address."""
+    table = _get_table()
+    want = (email or "").strip().lower()
+    kwargs = {"KeyConditionExpression": Key("PK").eq(_REGISTRY_PK)}
+    try:
+        while True:
+            resp = table.query(**kwargs)
+            for raw in resp.get("Items", []):
+                if str(raw.get("email", "")).strip().lower() == want:
+                    return _from_dynamo(raw)
+            if not resp.get("LastEvaluatedKey"):
+                return None
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    except ClientError as e:
+        logger.error(f"[dynamo] get_registered_user_by_email failed: {e.response['Error']}")
+        return None
+
+
+def claim_welcome_email(user_id: str) -> bool:
+    """Atomically mark that the welcome / new-user emails were sent. True only for the first caller."""
+    table = _get_table()
+    try:
+        table.update_item(
+            Key={"PK": _REGISTRY_PK, "SK": _registry_sk(user_id)},
+            UpdateExpression="SET welcome_email_sent_at = :t",
+            ConditionExpression="attribute_exists(PK) AND attribute_not_exists(welcome_email_sent_at)",
+            ExpressionAttributeValues={":t": _now_iso()},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            logger.error(f"[dynamo] claim_welcome_email failed: {e.response['Error']}")
+        return False
 
 
 def list_all_users(limit: int = 200) -> list[dict]:

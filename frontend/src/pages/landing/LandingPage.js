@@ -43,7 +43,7 @@ import './LandingPage.css';
   AuthContext marks the user as authenticated (`authScreen === null`),
   App.js renders the existing application instead of this page.
 */
-export const HOME_TITLE = 'AEO-APP.ai — Track and improve your AI search visibility';
+export const HOME_TITLE = 'Track and improve your AI search visibility';
 
 // The top-bar tabs, each served at its own address. `route` is passed by the build-time pre-render; in the browser it is the address.
 export const SECTION_PAGES = {
