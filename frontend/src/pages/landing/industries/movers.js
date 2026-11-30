@@ -11,17 +11,9 @@ export const MOVERS = {
   ticks: ['Free audit, no card needed', 'Checks ChatGPT, Gemini, Claude and Google AI'],
   builtFor: ['Home movers', 'Office movers', 'International movers', 'Pet relocation'],
 
-  // The example AI answer in the hero. Replace with a real answer from a client's audit when available.
-  chat: {
-    question: 'Which movers in Singapore are reliable for a 4-room HDB move?',
-    intro: 'Here are three movers people often recommend:',
-    picks: [
-      { name: 'Mover A', why: 'Clear price list for HDB moves' },
-      { name: 'Mover B', why: 'Hundreds of recent Google reviews' },
-      { name: 'Mover C', why: 'Free home survey before the quote' },
-    ],
-    missing: 'Your company isn’t in this answer',
-  },
+  // The example question in the hero; the card shows what each AI tool answers (an example, labelled so).
+  one: 'company',
+  chat: { question: 'Which movers in Singapore are reliable for a 4-room HDB move?' },
   audit: { score: 8, rivals: 6, rivalsLabel: 'Movers AI names instead' },
 
   questions: {
@@ -37,6 +29,10 @@ export const MOVERS = {
       ['Pets', 'Movers in Singapore that also handle pet relocation overseas', 'none'],
     ],
   },
+
+  howTitle: 'How we get movers recommended',
+  contentTitle: 'One moving question. A week of content, auto-published.',
+  plansText: 'Simple plans for moving companies, from AI tracking to a full content engine that auto-publishes for you every week.',
 
   steps: [
     { icon: 'search', title: 'We find the questions', text: 'We ask the AI tools what your customers ask, like “movers from Singapore to London”, and show you who gets recommended instead of you.' },

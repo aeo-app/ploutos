@@ -59,6 +59,17 @@ function loadBlogEntries() {
   return entries;
 }
 
+// The industry pages (/for/<slug>), read from src/pages/landing/industries/industryPages.js so this list can't drift.
+const INDUSTRY_FILE = path.join(__dirname, '..', 'src', 'pages', 'landing', 'industries', 'industryPages.js');
+function loadIndustryPages() {
+  const text = fs.readFileSync(INDUSTRY_FILE, 'utf8');
+  const out = [];
+  const re = /slug: '([a-z0-9-]+)'.*?name: '([^']+)', plural: '([^']+)'/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ slug: m[1], name: m[2], plural: m[3] });
+  return out;
+}
+
 function generate() {
   const posts = loadBlogEntries();
 
@@ -72,10 +83,19 @@ function generate() {
     '## Docs',
     '',
     `- [Homepage](${SITE_URL}/): product overview, pricing, and how the platform works.`,
-    `- [For moving companies](${SITE_URL}/for/moving-companies): how AEO-APP.ai helps movers get recommended by ChatGPT, Gemini and Google's AI answers.`,
+    `- [Who we help](${SITE_URL}/who-we-help): the startups, small businesses, agencies and industries AEO-APP.ai works with.`,
     `- [Blog](${SITE_URL}/blog): articles on AEO, SEO, AI search visibility, and content strategy.`,
     '',
   ];
+
+  const industries = loadIndustryPages();
+  if (industries.length > 0) {
+    lines.push('## Industries', '');
+    industries.forEach(p => {
+      lines.push(`- [For ${p.plural}](${SITE_URL}/for/${p.slug}): how AEO-APP.ai helps ${p.plural} get recommended by ChatGPT, Gemini and Google's AI answers.`);
+    });
+    lines.push('');
+  }
 
   if (posts.length > 0) {
     lines.push('## Blog posts', '');

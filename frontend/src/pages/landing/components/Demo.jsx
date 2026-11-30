@@ -1,8 +1,17 @@
 import { useState } from 'react';
 import { followLandingLink } from '../scrollUtils';
+import { INDUSTRY_PAGES } from '../industries/industryPages';
 
-// Industries that have their own page: picking one here offers a link to it.
-const INDUSTRY_PAGE = { movers: { href: '/for/moving-companies', label: 'See how we help moving companies' } };
+// Industries that have their own page (../industries/industryPages.js): picking one here offers a link to it.
+const DEMO_PAGES = {
+  movers: 'moving-companies', resort: 'resorts-and-hotels', cleaning: 'home-services', food: 'restaurants-and-cafes',
+  health: 'medical-clinics', beauty: 'beauty-salons-and-spas', realestate: 'real-estate-agents',
+};
+const INDUSTRY_PAGE = { others: { href: '/who-we-help', label: 'See all the industries we help' } };
+for (const [id, slug] of Object.entries(DEMO_PAGES)) {
+  const href = '/for/' + slug;
+  INDUSTRY_PAGE[id] = { href, label: 'See how we help ' + INDUSTRY_PAGES[href].plural };
+}
 
 // Example results for a typical business in each industry (not live data).
 const DATA = [

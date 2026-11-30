@@ -15,15 +15,10 @@
 .landingPage .ind-bar-title svg { color: var(--blue); }
 .landingPage .ind-answer-body { padding: 20px 18px; display: flex; flex-direction: column; gap: 16px; }
 .landingPage .ind-ask { align-self: flex-end; max-width: 86%; padding: 11px 14px; border-radius: 14px 14px 4px 14px; background: var(--ink); color: #fff; font-size: 14px; line-height: 1.5; }
-.landingPage .ind-reply { display: flex; gap: 12px; align-items: flex-start; }
-.landingPage .ind-bot { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); display: grid; place-items: center; }
-.landingPage .ind-reply-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.landingPage .ind-reply-in > p { font-size: 14px; color: var(--txt); }
-.landingPage .ind-picks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.landingPage .ind-picks li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #F8FAFD; border: 1px solid #EEF1F6; }
-.landingPage .ind-picks .n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 1px solid var(--line2); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--txt); }
-.landingPage .ind-picks li > span:last-child { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 13px; color: var(--muted); }
-.landingPage .ind-picks b { font-size: 14px; color: var(--ink); }
+.landingPage .ind-bot { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--blue-bg); color: var(--blue); display: grid; place-items: center; }
+.landingPage .ind-engines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.landingPage .ind-engines li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #F8FAFD; border: 1px solid #EEF1F6; }
+.landingPage .ind-eng { min-width: 0; display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--ink); }
 .landingPage .ind-missing { margin: 0; display: flex; align-items: center; gap: 8px; padding: 12px 18px; background: #FDF3F3; border-top: 1px solid #F6D5D7; font-size: 13px; font-weight: 700; color: var(--red); }
 .landingPage .ind-tiles { display: flex; flex-wrap: wrap; gap: 14px; }
 .landingPage .ind-tiles > div { flex: 1 1 180px; min-width: 0; padding: 14px 16px; border-radius: 12px; background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -71,7 +66,10 @@
 .landingPage .ind-cbody { padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .landingPage .ind-cbody h3 { font-size: 14px; line-height: 1.4; font-weight: 700; }
 .landingPage .ind-cbody p { font-size: 12px; color: var(--muted); }
-.landingPage .ind-mock { height: 230px; box-sizing: border-box; display: flex; flex-direction: column; }
+.landingPage .ind-mock { height: 230px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+/* longer titles (other industries) are cut to a few lines so they never spill out of the preview */
+.landingPage .ind-mock.page .doc b, .landingPage .ind-mock.guide b, .landingPage .ind-mock.reel .cap b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.landingPage .ind-mock.post .txt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .landingPage .ind-mock s { display: block; height: 5px; border-radius: 3px; background: var(--line); text-decoration: none; }
 .landingPage .ind-mock.page { padding: 16px 14px 0; background: var(--blue-bg); }
 .landingPage .ind-mock.page .win { flex: 1; background: #fff; border: 1px solid var(--line2); border-bottom: 0; border-radius: 8px 8px 0 0; overflow: hidden; }
@@ -84,7 +82,9 @@
 .landingPage .ind-mock.page .row .v { width: 20%; background: #C9D7FB; }
 .landingPage .ind-mock.guide { padding: 18px 16px; background: var(--green-bg); gap: 12px; }
 .landingPage .ind-mock.guide b { font-size: 15px; line-height: 1.3; font-weight: 800; }
-.landingPage .ind-mock.guide .step { display: flex; align-items: center; gap: 8px; }
+/* .step is also a site-wide card style (LandingPage.css); reset it here so the guide's lines stay simple lines */
+.landingPage .ind-mock.guide .step { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; border-radius: 0; background: none; }
+.landingPage .ind-mock.guide b { flex: none; }
 .landingPage .ind-mock.guide em { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 800; font-style: normal; }
 .landingPage .ind-mock.guide s { background: #B9DECB; }
 .landingPage .ind-mock.reel { padding: 14px; background: var(--ink); justify-content: space-between; color: #fff; }
@@ -125,10 +125,12 @@
 .landingPage .ind-wstatus.approve { background: #FEF3E2; color: var(--amber); }
 
 /* our clients */
-.landingPage .ind-clients { margin: 0 auto; padding: 0; list-style: none; max-width: 960px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.landingPage .ind-clients li { display: flex; align-items: center; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.landingPage .ind-clients { margin: 0 auto; padding: 0; list-style: none; max-width: 960px; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.landingPage .ind-clients li { flex: 1 1 260px; max-width: 310px; border: 1px solid var(--line); border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; }
+.landingPage .ind-clogo { height: 104px; padding: 18px 20px; border-bottom: 1px solid #EEF1F6; display: flex; align-items: center; justify-content: center; }
+.landingPage .ind-clogo img { max-width: 100%; max-height: 60px; width: auto; height: auto; object-fit: contain; }
 .landingPage .ind-mono { flex: none; width: 48px; height: 48px; border-radius: 12px; background: var(--blue-bg); color: var(--blue-dark); display: grid; place-items: center; font-size: 16px; font-weight: 800; letter-spacing: .02em; }
-.landingPage .ind-client { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.landingPage .ind-client { min-width: 0; padding: 14px 18px 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .landingPage .ind-client b { font-size: 17px; font-weight: 800; color: var(--ink); }
 .landingPage .ind-client small { font-size: 13px; color: var(--muted); }
 
@@ -142,7 +144,7 @@
 @media (max-width: 1000px) {
   .landingPage .ind-steps { grid-template-columns: minmax(0, 1fr); }
   .landingPage .ind-content { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .landingPage .ind-clients { grid-template-columns: minmax(0, 1fr); max-width: 480px; }
+  .landingPage .ind-clients { max-width: 640px; }
 }
 @media (max-width: 640px) {
   .landingPage .ind-content { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

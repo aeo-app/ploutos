@@ -27,7 +27,7 @@ export function scrollToSection(id, e) {
 
 // The landing pages are drawn by LandingPage itself, so moving between them needs no reload.
 // A reload re-downloads the whole app and redraws the page from scratch, which made every tab click blink.
-const LANDING_PATHS = new Set(['/', '/how-it-works', '/features', '/pricing', '/faq', ...Object.keys(INDUSTRY_PAGES)]);
+const LANDING_PATHS = new Set(['/', '/how-it-works', '/features', '/who-we-help', '/pricing', '/faq', ...Object.keys(INDUSTRY_PAGES)]);
 export const LANDING_NAV_EVENT = 'landing:navigate';
 
 const isLandingHref = (href) => typeof href === 'string' && href.startsWith('/')
