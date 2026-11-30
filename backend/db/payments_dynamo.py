@@ -121,6 +121,8 @@ def save_payment_intent(
         "status": status,
         "description": description,
         "is_renewal": is_renewal,
+        # A new checkout payment is only credited once Airwallex's webhook confirms it (see routers/payment_router.py).
+        **({"needs_webhook": True} if (not is_renewal and os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false") else {}),
         **({"is_test": True} if os.getenv("AUTOPAY_TEST_MODE", "false").lower() == "true" and plan_id == "starter" else {}),
         "created_at": now_iso,
         "updated_at": now_iso,
@@ -170,6 +172,23 @@ def update_payment_intent_status(payment_intent_id: str, status: str) -> Optiona
     except ClientError as e:
         logger.error(f"[payments_dynamo] update_payment_intent_status failed: {e.response['Error']}")
         raise
+
+
+def mark_webhook(payment_intent_id: str, event_type: str, status: str) -> None:
+    """Remember the latest webhook Airwallex sent for this payment. A confirmed SUCCEEDED is never overwritten by a late event."""
+    item = get_payment_intent(payment_intent_id)
+    if not item:
+        return
+    if str(item.get("webhook_status", "")).upper() == "SUCCEEDED" and str(status).upper() != "SUCCEEDED":
+        return
+    try:
+        _get_payments_table().update_item(
+            Key={"PK": item["PK"], "SK": item["SK"]},
+            UpdateExpression="SET webhook_event = :e, webhook_status = :s, webhook_at = :t",
+            ExpressionAttributeValues={":e": event_type, ":s": str(status).upper(), ":t": _now_iso()},
+        )
+    except ClientError as e:
+        logger.error(f"[payments_dynamo] mark_webhook failed: {e.response['Error']}")
 
 
 def set_payment_details(payment_intent_id: str, **fields) -> None:

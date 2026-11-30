@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { paymentApi } from '../../api/paymentApi';
 import { withTokenExpiry } from '../../api/authApi';
 import { PaymentDropIn } from './PaymentDropIn';
-import { PaymentReceipt, PaymentFailure, waitForPaymentOutcome } from './PaymentResult';
+import { PaymentReceipt, PaymentFailure, PaymentPending, waitForPaymentOutcome } from './PaymentResult';
 
 const SYMBOL = { INR: '₹', SGD: 'S$' };
 const WHAT = [
@@ -62,7 +62,7 @@ export function StarterPassOffer({ onDone, compact = false }) {
   const confirm = async (id) => {
     setStage('confirming'); setError('');
     const data = await waitForPaymentOutcome(id);
-    if (!data) { setStage('ready'); setError('Payment is still being confirmed. This can take a moment. Check back shortly.'); return; }
+    if (!data) { setResult({ payment_intent_id: id, plan_name: intent?.plan_name, amount: intent?.amount, currency: intent?.currency }); setStage('pending'); return; }
     if (data.payment.outcome === 'failed') { setResult(data.payment); setStage('failed'); return; }
     setResult(data.payment); setStage('success');
     await refresh();    // the pass is active on the server now: update the app (banner, limits)
@@ -85,6 +85,13 @@ export function StarterPassOffer({ onDone, compact = false }) {
       {stage === 'loading' && <span style={{ fontSize: 13, color: '#64748b' }}>Preparing checkout…</span>}
       {stage === 'confirming' && <span style={{ fontSize: 13, color: '#64748b' }}>Confirming your payment…</span>}
       {stage === 'success' && <div data-testid="pass-success"><PaymentReceipt payment={result} /></div>}
+      {stage === 'pending' && (
+        <PaymentPending payment={result} onSettled={async (data) => {
+          setResult(data.payment);
+          if (data.payment.outcome === 'failed') { setStage('failed'); return; }
+          setStage('success'); await refresh(); onDone?.();
+        }} />
+      )}
       {stage === 'failed' && <PaymentFailure message={result?.failure_reason || error} onRetry={() => { setResult(null); setIntent(null); setStage('idle'); start(); }} />}
       {(stage === 'ready') && intent && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

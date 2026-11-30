@@ -35,6 +35,7 @@ export function PaymentDetailsModal({ payment, onClose }) {
     ['Started', fmt(d.created_at)],
     ['Last updated', fmt(d.updated_at)],
     ...(ok ? [['Access until', d.access_until ? fmt(d.access_until) : '—'], ['Auto-renewal', d.auto_renew ? 'On' : 'Off']] : []),
+    ['Airwallex confirmation (webhook)', d.webhook_status === 'SUCCEEDED' ? `Received ${fmt(d.webhook_at)}` : d.awaiting_webhook ? 'Not received yet' : d.webhook_status ? `${d.webhook_status} (${fmt(d.webhook_at)})` : '—'],
     ['Payment ID', d.payment_intent_id],
   ];
   const row = { display: 'flex', justifyContent: 'space-between', gap: 16, padding: '7px 0', borderBottom: '1px solid #eef0f4', fontSize: 13.5 };

@@ -5,7 +5,7 @@ import { paymentApi } from '../api/paymentApi';
 import { withTokenExpiry } from '../api/authApi';
 import { PlanCards, PricingSectionHeader, PricingFooter } from '../components/payment/PlanCards';
 import { PaymentDropIn } from '../components/payment/PaymentDropIn';
-import { PaymentReceipt, PaymentFailure, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
+import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import { PaymentDetailsModal } from '../components/payment/PaymentDetails';
 import { StarterPassOffer, StarterPassStatus } from '../components/payment/StarterPass';
 import { Card, Badge, SectionHeader, DataTable, SkeletonCard, ErrorCard } from '../components/ui/UI';
@@ -37,9 +37,21 @@ export function BillingPage() {
   const [pageError, setPageError] = useState(null);
 
   const [checkoutIntent, setCheckoutIntent] = useState(null);
-  const [checkoutStage, setCheckoutStage] = useState('idle'); // idle | loading | ready | confirming | success | failed
+  const [checkoutStage, setCheckoutStage] = useState('idle'); // idle | loading | ready | confirming | pending | success | failed
   const [checkoutError, setCheckoutError] = useState(null);
   const [checkoutResult, setCheckoutResult] = useState(null);   // the settled payment (receipt or failure)
+
+  // A payment that was made but is not confirmed yet (also found after a page reload, from the history).
+  const pendingFromHistory = history?.items?.find(i => i.processing) || null;
+  const pendingPayment = checkoutStage === 'pending' ? checkoutResult : (checkoutStage === 'idle' ? pendingFromHistory : null);
+  const hasPending = !!pendingPayment;
+
+  const settle = async (data) => {
+    setCheckoutResult(data.payment);
+    setCheckoutStage(data.payment.outcome === 'failed' ? 'failed' : 'success');
+    if (data.payment.outcome !== 'failed') await refresh();
+    load();
+  };
 
   const load = useCallback(async () => {
     setLoadingPage(true);
@@ -101,15 +113,13 @@ export function BillingPage() {
     setCheckoutStage('confirming'); setCheckoutError(null);
     const data = await waitForPaymentOutcome(paymentIntentId);
     if (!data) {
-      setCheckoutStage('ready');
-      setCheckoutError('Payment is still being confirmed — this can take a moment. Check back shortly.');
+      // Paid, but the bank / Airwallex has not confirmed yet: say so clearly and block paying again.
+      setCheckoutResult(checkoutIntent ? { payment_intent_id: paymentIntentId, plan_name: checkoutIntent.plan_name, amount: checkoutIntent.amount, currency: checkoutIntent.currency } : { payment_intent_id: paymentIntentId });
+      setCheckoutStage('pending');
+      load();
       return;
     }
-    setCheckoutResult(data.payment);
-    if (data.payment.outcome === 'failed') { setCheckoutStage('failed'); load(); return; }   // not active: nothing unlocks
-    setCheckoutStage('success');
-    await refresh();   // the plan is active on the server: update the app
-    load();            // plan highlighting + payment history
+    await settle(data);
   };
 
   const cols = [
@@ -125,6 +135,15 @@ export function BillingPage() {
   return (
     <div className={s.page}>
       <SectionHeader title="Billing & Plans" subtitle="Your current plan, upgrade or renew, and past payments." />
+
+      {history && !loadingPage && (
+        <Card padded={false} style={{ marginBottom: 20 }}>
+          <div style={{ padding: '18px 20px 0' }}><SectionHeader title="Payment history" /></div>
+          {history.items.length === 0
+            ? <div style={{ padding: '0 20px 20px', fontSize: 13, color: 'var(--c-slate-400)' }}>No payments yet.</div>
+            : <DataTable cols={cols} rows={history.items} keyFn={r => r.payment_intent_id} />}
+        </Card>
+      )}
 
       <StarterPassOffer onDone={load} />
       <StarterPassStatus style={{ marginBottom: 20 }} />
@@ -198,8 +217,8 @@ export function BillingPage() {
             currentPlanId={plan}
             selectedPlanId={checkoutIntent?.plan_id}
             onSelect={selectPlan}
-            disabled={checkoutStage === 'loading' || checkoutStage === 'confirming'}
-            ctaLabel={isPaid ? 'Switch to this plan' : 'Choose plan'}
+            disabled={checkoutStage === 'loading' || checkoutStage === 'confirming' || hasPending}
+            ctaLabel={hasPending ? 'Payment pending…' : (isPaid ? 'Switch to this plan' : 'Choose plan')}
           />
           <PricingFooter />
 
@@ -207,6 +226,10 @@ export function BillingPage() {
             <div className={s.loadingRow}><span className={s.spinner} /><span>Preparing checkout…</span></div>
           )}
           {checkoutError && checkoutStage !== 'failed' && <div className={s.errorBox} style={{ marginTop: 12 }}>{checkoutError}</div>}
+
+          {hasPending && (
+            <div style={{ marginTop: 14 }}><PaymentPending payment={pendingPayment} onSettled={settle} /></div>
+          )}
 
           {checkoutStage === 'success' && checkoutResult && (
             <div style={{ marginTop: 14 }}><PaymentReceipt payment={checkoutResult} onContinue={cancelCheckout} continueLabel="Done" /></div>
@@ -233,14 +256,6 @@ export function BillingPage() {
         </Card>
       )}
 
-      {history && !loadingPage && (
-        <Card padded={false}>
-          <div style={{ padding: '18px 20px 0' }}><SectionHeader title="Payment history" /></div>
-          {history.items.length === 0
-            ? <div style={{ padding: '0 20px 20px', fontSize: 13, color: 'var(--c-slate-400)' }}>No payments yet.</div>
-            : <DataTable cols={cols} rows={history.items} keyFn={r => r.payment_intent_id} />}
-        </Card>
-      )}
       {detailPayment && <PaymentDetailsModal payment={detailPayment} onClose={() => setDetailPayment(null)} />}
     </div>
   );

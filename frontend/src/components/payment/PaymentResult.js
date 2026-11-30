@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { paymentApi } from '../../api/paymentApi';
 
 /**
@@ -11,7 +11,9 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 /** Polls the server (which asks Airwallex directly) until the payment is settled one way or the other.
  *  Resolves with the status response ({ payment, is_paid, ... }), or null if it is still pending after `tries`. */
-export async function waitForPaymentOutcome(paymentIntentId, { tries = 15, interval = 2000 } = {}) {
+export const PENDING_MESSAGE = "Payment is still pending — your plan is NOT active yet. It switches on automatically once Airwallex confirms the payment; check Billing in a minute. Please don't pay again.";
+
+export async function waitForPaymentOutcome(paymentIntentId, { tries = 30, interval = 2000 } = {}) {
   for (let i = 0; i < tries; i++) {
     try {
       const data = await paymentApi.getStatus(paymentIntentId);
@@ -85,6 +87,56 @@ export function PaymentFailure({ message, onRetry }) {
       <div style={{ fontSize: 13.5, color: '#7f1d1d' }}>{message || 'The payment did not go through.'}</div>
       <div style={{ fontSize: 12.5, color: '#475569' }}>You have not been charged for a plan. Please check the card details or try a different card.</div>
       {onRetry && <button type="button" style={btn} onClick={onRetry}>Try again</button>}
+    </div>
+  );
+}
+
+const wait = { border: '1px solid #fde68a', background: '#fffbeb', borderRadius: 12, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left' };
+
+/** Shown when the customer has paid but the bank / Airwallex has not confirmed yet. Keeps checking by itself and
+ *  calls onSettled(statusResponse) the moment the payment is confirmed (receipt) or fails (reason). */
+export function PaymentPending({ payment, onSettled }) {
+  const [checking, setChecking] = useState(false);
+  const [lastChecked, setLastChecked] = useState(null);
+  const settled = useRef(false);
+  const id = payment?.payment_intent_id;
+
+  const check = async () => {
+    if (!id || settled.current) return;
+    setChecking(true);
+    try {
+      const data = await paymentApi.getStatus(id);
+      setLastChecked(new Date());
+      if (data?.payment && data.payment.outcome !== 'pending') { settled.current = true; onSettled?.(data); }
+    } catch { /* try again on the next tick */ }
+    setChecking(false);
+  };
+
+  useEffect(() => {
+    const t = setInterval(check, 8000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line
+  }, [id]);
+
+  if (!payment) return null;
+  return (
+    <div style={wait} data-testid="payment-pending" role="status">
+      <strong style={{ color: '#a16207', fontSize: 16 }}>⏳ Payment pending — your plan is not active yet</strong>
+      <div style={{ fontSize: 13.5, color: '#713f12' }}>
+        We have your payment attempt, but the bank / Airwallex has not confirmed it yet. Your plan switches on automatically as soon as it is confirmed. This can take a few minutes.
+      </div>
+      <div style={{ fontSize: 13, color: '#475569', display: 'grid', gap: 3 }}>
+        {payment.plan_name && <div><strong>Plan:</strong> {payment.plan_name}</div>}
+        {payment.amount && <div><strong>Amount:</strong> {payment.amount} {payment.currency}</div>}
+        <div><strong>Payment ID:</strong> <span style={{ wordBreak: 'break-all' }}>{id}</span></div>
+      </div>
+      <div style={{ fontSize: 12.5, color: '#475569' }}>
+        Please don&apos;t pay again — you will not be charged twice. If the payment fails you will see the reason here, and nothing will be activated.
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <button type="button" style={btn} onClick={check} disabled={checking}>{checking ? 'Checking…' : 'Check status now'}</button>
+        {lastChecked && <span style={{ fontSize: 12, color: '#94a3b8' }}>Last checked {lastChecked.toLocaleTimeString()}</span>}
+      </div>
     </div>
   );
 }

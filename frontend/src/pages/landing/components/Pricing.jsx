@@ -67,7 +67,7 @@ const FALLBACK_PLANS = [
 ];
 
 // Offline/error rendering follows the same rule as the server: India -> INR, Singapore -> SGD, otherwise USD.
-const FALLBACK_AMOUNTS = { SGD: ['50', '150', '500'], USD: ['39', '119', '389'], INR: ['3299', '9999', '32999'] };
+const FALLBACK_AMOUNTS = { SGD: ['50', '150', '500'], USD: ['39', '119', '389'], INR: ['4000', '9999', '32999'] };
 const localizedFallback = (country) => {
   const currency = country === 'IN' ? 'INR' : country === 'SG' ? 'SGD' : 'USD';
   return FALLBACK_PLANS.map((p, i) => ({ ...p, currency, amount: FALLBACK_AMOUNTS[currency][i] }));

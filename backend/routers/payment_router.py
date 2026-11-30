@@ -35,6 +35,7 @@ from db import (
     set_user_paid,
     update_payment_intent_status,
     set_payment_details,
+    mark_webhook,
 )
 from db.dynamo import get_registered_user
 from models.payment_models import CreatePaymentIntentRequest
@@ -64,6 +65,9 @@ router = APIRouter(tags=["Payments"])
 
 # Statuses Airwallex uses on a PaymentIntent (and in webhook event types)
 # that we treat as "paid" / "not paid" respectively.
+# A payment only activates a plan once Airwallex's WEBHOOK has confirmed it (payment_intent.succeeded, signature-checked,
+# and re-verified against Airwallex's API). Set REQUIRE_WEBHOOK_CONFIRMATION=false to also accept the API check alone.
+REQUIRE_WEBHOOK = os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false"
 SUCCESS_STATUSES = {"SUCCEEDED"}
 FAILURE_STATUSES = {"FAILED", "CANCELLED", "EXPIRED"}
 
@@ -76,6 +80,41 @@ def _country_from_authorization(authorization: str | None, access_token: str | N
         return get_user_country_from_token(access_token)
     except Exception:
         return None
+
+
+def _webhook_confirmed(record: dict) -> bool:
+    return str(record.get("webhook_status", "")).upper() in SUCCESS_STATUSES
+
+
+def _credited(record: dict) -> bool:
+    """Money received AND confirmed: status SUCCEEDED, and (when webhooks are required) the webhook has confirmed it.
+    Payments made before this rule existed carry no `needs_webhook` flag and were already active, so they stay credited."""
+    if str(record.get("status", "")).upper() not in SUCCESS_STATUSES:
+        return False
+    return bool(record.get("activated_at")) or _webhook_confirmed(record) or not (REQUIRE_WEBHOOK and record.get("needs_webhook"))
+
+
+def _amount_matches(record: dict, live: dict) -> bool:
+    """The amount Airwallex reports must be the amount we asked for (when it reports one)."""
+    try:
+        if live.get("amount") is None:
+            return True
+        return abs(float(live["amount"]) - float(record.get("amount"))) < 0.005 and str(live.get("currency", record.get("currency"))).upper() == str(record.get("currency")).upper()
+    except (TypeError, ValueError):
+        return True
+
+
+def _activate(record: dict) -> None:
+    """Switch the plan on for a confirmed payment. Applied once per payment (webhook and status poll both come here)."""
+    pid = record["payment_intent_id"]
+    if record.get("plan_id") == starter_pass.PASS_PLAN_ID:
+        starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency")))
+        return
+    if record.get("activated_at"):
+        return
+    plan_id = record.get("plan_id") or "starter"
+    set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id), plan=plan_id, currency=record.get("currency"))
+    set_payment_details(pid, activated_at=datetime.now(timezone.utc).isoformat())
 
 
 def _compute_paid_until(plan_id: str | None = None) -> str | None:
@@ -243,22 +282,23 @@ async def payment_status(
                 # Why it failed / which card paid — kept on the record so history and receipts can show it.
                 card = payment_outcome.card_of(live)
                 outcome = payment_outcome.outcome_of(live, SUCCESS_STATUSES, FAILURE_STATUSES)
+                awaiting_webhook = False
+                if outcome == "succeeded" and (not _amount_matches(record, live)):
+                    outcome = "pending"      # Airwallex reports a different amount than we charged: never activate
+                    logger.warning(f"[payment] amount mismatch for {payment_intent_id}: live={live.get('amount')} {live.get('currency')} record={record.get('amount')} {record.get('currency')}")
+                elif outcome == "succeeded" and REQUIRE_WEBHOOK and not _webhook_confirmed(record):
+                    # Airwallex's API says SUCCEEDED, but the webhook that confirms it has not arrived yet: not active yet.
+                    outcome, awaiting_webhook = "pending", True
                 reason = payment_outcome.failure_reason(live) if outcome == "failed" else None
                 set_payment_details(payment_intent_id, failure_reason=reason, card_brand=card.get("brand"), card_last4=card.get("last4"))
                 payment = {"payment_intent_id": payment_intent_id, "status": live_status,
-                           "outcome": outcome,
+                           "outcome": outcome, "awaiting_webhook": awaiting_webhook,
                            "failure_reason": reason, "card": card,
                            "plan_id": record.get("plan_id"), "description": record.get("description"),
                            "amount": record.get("amount"), "currency": record.get("currency"),
                            "created_at": record.get("created_at"), "is_renewal": bool(record.get("is_renewal", False))}
-            if record and live_status in SUCCESS_STATUSES and record.get("plan_id") == starter_pass.PASS_PLAN_ID:
-                if record.get("user_id") == user_id:
-                    starter_pass.grant_pass(user_id, payment_intent_id, str(record.get("amount")), str(record.get("currency")))
-            elif record and live_status in SUCCESS_STATUSES:
-                set_user_paid(
-                    user_id=record["user_id"], is_paid=True,
-                    paid_until=_compute_paid_until(record.get("plan_id") or "starter"), plan=record.get("plan_id") or "starter",
-                )
+                if outcome == "succeeded":
+                    _activate(record)
         except AirwallexError as e:
             # Don't fail the whole status check just because the live poll
             # failed — fall back to whatever we already know from webhooks/DB.
@@ -395,8 +435,16 @@ async def cancel_auto_renew_endpoint(user_id: str = Depends(get_current_user_id)
 def _history_view(i: dict) -> dict:
     """One payment as the history list shows it. `credited` = the money was received (only a SUCCEEDED payment ever is)."""
     status = str(i.get("status") or "").upper()
-    credited = status in SUCCESS_STATUSES
-    failed = status in FAILURE_STATUSES or bool(i.get("failure_reason"))
+    credited = _credited(i)
+    awaiting = status in SUCCESS_STATUSES and not credited      # Airwallex says paid, but the confirming webhook has not arrived
+    failed = (status in FAILURE_STATUSES or bool(i.get("failure_reason"))) and not awaiting
+    # Paid but not confirmed yet (and recent): the app shows "payment pending" and blocks buying again meanwhile.
+    recent = True
+    try:
+        recent = (datetime.now(timezone.utc) - datetime.fromisoformat(str(i.get("created_at")).replace("Z", "+00:00"))) < timedelta(hours=24)
+    except (ValueError, TypeError):
+        pass
+    processing = (not credited) and (not failed) and recent and (awaiting or status in ("PENDING", "REQUIRES_CAPTURE"))
     pid = i.get("plan_id")
     return {
         "payment_intent_id": i.get("payment_intent_id"),
@@ -407,6 +455,11 @@ def _history_view(i: dict) -> dict:
         "status": i.get("status"),
         "outcome": "succeeded" if credited else ("failed" if failed else "pending"),
         "credited": credited,
+        "awaiting_webhook": awaiting,
+        "processing": processing,
+        "webhook_status": i.get("webhook_status"),
+        "webhook_event": i.get("webhook_event"),
+        "webhook_at": i.get("webhook_at"),
         "description": i.get("description", ""),
         "created_at": i.get("created_at"),
         "updated_at": i.get("updated_at"),
@@ -458,6 +511,7 @@ async def payment_detail(payment_intent_id: str, user_id: str = Depends(get_curr
         "access_until": ent.get("paid_until") if view["credited"] and record.get("plan_id") != starter_pass.PASS_PLAN_ID else None,
         "auto_renew": bool(ent.get("auto_renew", False)) if view["credited"] and record.get("plan_id") != starter_pass.PASS_PLAN_ID else False,
         "note": ("Payment received — your plan is active." if view["credited"]
+                 else "Airwallex shows the payment as successful, but its confirmation (webhook) has not arrived yet, so your plan is not active yet. This normally takes a few seconds." if view["awaiting_webhook"]
                  else "Payment not received — no money was taken and your plan was not activated." if view["outcome"] == "failed"
                  else "Waiting for the bank to confirm — nothing has been charged or activated yet."),
     })
@@ -520,38 +574,52 @@ async def airwallex_webhook(request: Request):
             logger.warning(f"[payment] payment_consent.verified: no matching user_id found for customer_id={customer_id}")
         return {"received": True}
 
+    if not event_type.startswith("payment_intent."):
+        # payment_attempt.*, refund.*, etc. never switch a plan on or off.
+        logger.info(f"[payment] webhook {event_type} ignored (not a payment_intent event)")
+        return {"received": True}
+
     payment_intent = obj
     payment_intent_id = payment_intent.get("id")
-    status = payment_intent.get("status", "")
+    status = str(payment_intent.get("status", "")).upper()
 
     if not payment_intent_id:
         logger.warning(f"[payment] webhook event without a payment_intent id: {event_type}")
         return {"received": True}
 
-    record = update_payment_intent_status(payment_intent_id, status)
-    if not record:
+    existing = get_payment_intent(payment_intent_id)
+    if not existing:
         # Could be a payment_intent we didn't create (shouldn't normally
         # happen) — log and ack anyway so Airwallex doesn't keep retrying.
         logger.warning(f"[payment] webhook for unknown payment_intent_id={payment_intent_id}")
         return {"received": True}
 
+    # Remember what the webhook said (shown in the payment details). A late non-final event never downgrades a paid one.
+    mark_webhook(payment_intent_id, event_type, status)
+    if str(existing.get("status", "")).upper() in SUCCESS_STATUSES and status not in SUCCESS_STATUSES:
+        return {"received": True}
+    record = update_payment_intent_status(payment_intent_id, status) or existing
+
     is_renewal = record.get("is_renewal", False)
 
-    if record.get("plan_id") == starter_pass.PASS_PLAN_ID:
-        if status in SUCCESS_STATUSES:
-            starter_pass.grant_pass(record["user_id"], payment_intent_id, str(record.get("amount")), str(record.get("currency")))
-        return {"received": True}
-
     if status in SUCCESS_STATUSES:
-        plan_id = record.get("plan_id") or "starter"
-        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id), plan=plan_id, currency=record.get("currency"))
-        if is_renewal:
+        # Never trust the payload alone: ask Airwallex, and check the amount, before anything is switched on.
+        try:
+            live = awx_get_payment_intent(payment_intent_id)
+        except AirwallexError as e:
+            logger.error(f"[payment] webhook {payment_intent_id}: could not re-verify with Airwallex ({e}); not activating yet")
+            raise HTTPException(status_code=503, detail="Could not verify the payment yet")   # Airwallex retries the webhook
+        if str(live.get("status", "")).upper() not in SUCCESS_STATUSES or not _amount_matches(record, live):
+            logger.warning(f"[payment] webhook {payment_intent_id}: Airwallex says status={live.get('status')} amount={live.get('amount')} — not activating")
+            return {"received": True}
+        _activate(record)
+        if is_renewal and record.get("plan_id") != starter_pass.PASS_PLAN_ID:
             set_renewal_status(record["user_id"], "succeeded")
-        logger.info(f"[payment] user={record['user_id']} marked paid ({plan_id}) via webhook ({payment_intent_id}, renewal={is_renewal})")
+        logger.info(f"[payment] user={record['user_id']} payment {payment_intent_id} CONFIRMED by webhook ({event_type}); activated (renewal={is_renewal})")
     elif status in FAILURE_STATUSES:
         logger.info(f"[payment] payment {payment_intent_id} failed/cancelled for user={record['user_id']} (renewal={is_renewal})")
         set_payment_details(payment_intent_id, failure_reason=payment_outcome.failure_reason(payment_intent))
-        if is_renewal:
+        if record.get("plan_id") != starter_pass.PASS_PLAN_ID and is_renewal:
             # A failed renewal does NOT immediately revoke access here —
             # paid_until simply continues counting down to its already-set
             # expiry, and the scheduler will keep retrying on subsequent

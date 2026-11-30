@@ -7,7 +7,7 @@ import { withTokenExpiry } from '../api/authApi';
 import { AIRWALLEX_ENV } from '../api/config';
 import { PlanCards, PricingSectionHeader, PricingFooter } from '../components/payment/PlanCards';
 import { cardSaveOptions } from '../components/payment/PaymentDropIn';
-import { PaymentReceipt, PaymentFailure, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
+import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import s from './CheckoutPage.module.css';
 
 // Previously this had its own local `const AIRWALLEX_ENV = 'demo'`, with a
@@ -23,7 +23,7 @@ import s from './CheckoutPage.module.css';
 // success, before giving up and telling the user to refresh (the webhook
 // usually lands within a second or two, but this covers slow delivery).
 const POLL_INTERVAL_MS = 2000;
-const POLL_MAX_ATTEMPTS = 15;
+const POLL_MAX_ATTEMPTS = 30;
 
 export function CheckoutPage() {
   const { refresh: refreshPayment } = usePayment();
@@ -35,7 +35,7 @@ export function CheckoutPage() {
   const [intent, setIntent] = useState(null);        // { payment_intent_id, client_secret, plan_id, plan_name, amount, currency, description }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [stage, setStage] = useState('plans');        // plans | loading | ready | confirming | success | failed
+  const [stage, setStage] = useState('plans');        // plans | loading | ready | confirming | pending | success | failed
   const [result, setResult] = useState(null);         // the settled payment: a receipt on success, the bank's reason on failure
   const containerRef = useRef(null);
   const elementRef = useRef(null);
@@ -134,8 +134,9 @@ export function CheckoutPage() {
     const data = await waitForPaymentOutcome(paymentIntentId, { tries: POLL_MAX_ATTEMPTS, interval: POLL_INTERVAL_MS });
     if (!data) {
       // Still pending: the payment may well succeed, but we can't confirm yet.
-      setStage('ready');
-      setError('Payment is still being confirmed. This can take a moment — please check again shortly.');
+      // Paid, but not confirmed yet: tell the customer clearly and keep checking; nothing is active meanwhile.
+      setResult({ payment_intent_id: paymentIntentId, plan_name: intent?.plan_name, amount: intent?.amount, currency: intent?.currency });
+      setStage('pending');
       return;
     }
     setResult(data.payment);
@@ -217,6 +218,10 @@ export function CheckoutPage() {
             <span className={s.spinner} />
             <span>Confirming your payment…</span>
           </div>
+        )}
+
+        {stage === 'pending' && (
+          <PaymentPending payment={result} onSettled={(data) => { setResult(data.payment); setStage(data.payment.outcome === 'failed' ? 'failed' : 'success'); }} />
         )}
 
         {stage === 'success' && (

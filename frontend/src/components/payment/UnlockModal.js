@@ -6,6 +6,7 @@ import { withTokenExpiry } from '../../api/authApi';
 import { PlanCards, PricingSectionHeader, PricingFooter } from './PlanCards';
 import { PaymentDropIn } from './PaymentDropIn';
 import { StarterPassOffer } from './StarterPass';
+import { PaymentReceipt, PaymentFailure, PaymentPending, waitForPaymentOutcome } from './PaymentResult';
 import s from './UnlockModal.module.css';
 
 /**
@@ -32,7 +33,8 @@ export function UnlockModal({
   const [catalogError, setCatalogError] = useState(null);
 
   const [intent, setIntent] = useState(null);
-  const [stage, setStage] = useState('plans'); // plans | loading | ready | confirming | success | failed
+  const [result, setResult] = useState(null);
+  const [stage, setStage] = useState('plans'); // plans | loading | ready | confirming | pending | success | failed
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -65,20 +67,19 @@ export function UnlockModal({
   };
 
   const pollForConfirmation = async (paymentIntentId) => {
-    setStage('confirming');
-    for (let attempt = 0; attempt < 15; attempt++) {
-      try {
-        const data = await refreshPayment(paymentIntentId);
-        if (data?.is_paid) {
-          setStage('success');
-          setTimeout(() => onUnlocked?.(), 900); // brief success flash, then let the caller re-fetch/re-render
-          return;
-        }
-      } catch { /* keep polling */ }
-      await new Promise(r => setTimeout(r, 2000));
+    setStage('confirming'); setError(null);
+    // Judged on THIS payment only (not on whether the account already has access from an earlier one):
+    // it unlocks only once Airwallex has confirmed it.
+    const data = await waitForPaymentOutcome(paymentIntentId);
+    if (!data) {
+      setResult({ payment_intent_id: paymentIntentId, plan_name: intent?.plan_name, amount: intent?.amount, currency: intent?.currency });
+      setStage('pending');
+      return;
     }
-    setStage('ready');
-    setError('Payment is still being confirmed — this can take a moment. Check back shortly.');
+    setResult(data.payment);
+    if (data.payment.outcome === 'failed') { setStage('failed'); return; }
+    setStage('success');
+    refreshPayment();
   };
 
   return (
@@ -117,11 +118,12 @@ export function UnlockModal({
           <div className={s.loadingRow}><span className={s.spinner} /><span>Confirming your payment…</span></div>
         )}
 
+        {stage === 'pending' && (
+          <PaymentPending payment={result} onSettled={(data) => { setResult(data.payment); setStage(data.payment.outcome === 'failed' ? 'failed' : 'success'); if (data.payment.outcome !== 'failed') refreshPayment(); }} />
+        )}
+
         {stage === 'success' && (
-          <div className={s.successBox}>
-            <span className={s.successIcon}>✅</span>
-            <strong>Payment confirmed — unlocking…</strong>
-          </div>
+          <PaymentReceipt payment={result} onContinue={() => onUnlocked?.()} continueLabel="Continue" />
         )}
 
         {(stage === 'ready' || stage === 'failed') && intent && (
@@ -133,12 +135,12 @@ export function UnlockModal({
             <PaymentDropIn
               intent={intent}
               onSuccess={() => pollForConfirmation(intent.payment_intent_id)}
-              onError={(msg) => { setStage('failed'); setError(msg); }}
+              onError={(msg) => { setResult(null); setStage('failed'); setError(msg); }}
               onCancel={backToPlans}
             />
-            {error && <div className={s.errorBox}>{error}</div>}
+            {error && stage !== 'failed' && <div className={s.errorBox}>{error}</div>}
             {stage === 'failed' && (
-              <button type="button" className={s.retryBtn} onClick={() => selectPlan(intent.plan_id)}>Try again</button>
+              <PaymentFailure message={result?.failure_reason || error} onRetry={() => selectPlan(intent.plan_id)} />
             )}
           </div>
         )}
