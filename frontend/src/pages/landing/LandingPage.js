@@ -14,6 +14,7 @@ import Faq from './components/Faq.jsx';
 import Blog from './components/Blog.jsx';
 import Contact from './components/Contact.jsx';
 import Footer from './components/Footer.jsx';
+import WhoWeHelp from './components/WhoWeHelp.jsx';
 import { JsonLd } from '../../components/JsonLd';
 import { organizationSchema } from './schema';
 import { LANDING_NAV_EVENT, markLandingMounted } from './scrollUtils';
@@ -48,6 +49,7 @@ export const HOME_TITLE = 'AEO-APP.ai — Track and improve your AI search visib
 // The top-bar tabs, each served at its own address. `route` is passed by the build-time pre-render; in the browser it is the address.
 export const SECTION_PAGES = {
   '/how-it-works': { title: 'How it works — AEO-APP.ai', description: 'See how AEO-APP.ai audits your AI search visibility, builds your content, and publishes it for you.' },
+  '/who-we-help': { title: 'Who we help — AEO-APP.ai', description: 'AEO App helps startups, small businesses and agencies get recommended by ChatGPT, Gemini and Google’s AI, with content created and auto-published for them.' },
   '/features': { title: 'Features — AEO-APP.ai', description: 'Everything in AEO-APP.ai: AI visibility tracking, competitor analysis, keyword intelligence, content, and publishing.' },
   '/pricing': { title: 'Pricing — AEO-APP.ai', description: 'Simple plans for tracking and improving your AI search visibility, from a free audit to a full content engine.' },
   '/faq': { title: 'FAQ — AEO-APP.ai', description: 'Answers to common questions about AEO-APP.ai, AI search visibility, and how the platform works.' },
@@ -141,7 +143,8 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
         {section === '/features' && (<><Features /><Demo onGetStarted={handleGetStarted} /></>)}
         {section === '/pricing' && <Pricing onStartTrial={handleStartTrial} initialPlans={initialPlans} />}
         {section === '/faq' && <Faq />}
-        <Contact onStart={handleGetStarted} />
+        {section === '/who-we-help' && <WhoWeHelp onGetStarted={handleGetStarted} />}
+        <Contact onStart={handleGetStarted} {...(section === '/who-we-help' ? { title: 'See what AI says about your business.', text: 'Free audit, no credit card. We’ll show you what ChatGPT, Gemini, Claude and Google AI say when your customers ask.' } : {})} />
         <Footer />
       </div>
     );

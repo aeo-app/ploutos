@@ -34,6 +34,7 @@ export default function Footer() {
           <FootCol title="Product" links={[
             { label: 'Content studio', href: '/how-it-works#studio' },
             { label: 'Features', href: '/features' },
+            { label: 'Who we help', href: '/who-we-help' },
             { label: 'Pricing', href: '/pricing' },
             { label: 'For moving companies', href: '/for/moving-companies' },
           ]} />

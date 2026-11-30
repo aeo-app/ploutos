@@ -6,26 +6,20 @@ import { JsonLd } from '../../../components/JsonLd';
 import { buildFaqPageSchema } from '../schema';
 import { followLandingLink } from '../scrollUtils';
 import { MOVERS } from './movers';
+import { SECTOR_CONTENT } from './sectors';
+import { Ico } from './icons';
+import { clientByName } from '../clients';
 import './IndustryPage.css';
 
-/* A landing page written for one industry (today: moving companies). The words live in ./movers.js; this file is the layout.
+/* A landing page written for one industry (/for/<slug>, listed in ./industryPages.js). This file is the layout;
+   the words live in ./movers.js (moving companies) and ./sectors.js (every other industry).
    Kept short: the questions customers ask AI, how we get the business recommended, and the content we create and auto-publish.
    The sign-up form is the main site's own; prices live on the Pricing page (linked, not repeated). */
 
-export const INDUSTRY_CONTENT = { movers: MOVERS };
+export const INDUSTRY_CONTENT = { movers: MOVERS, ...SECTOR_CONTENT };
 
-const PATHS = {
-  truck: 'M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14M15 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-  search: 'M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0M21 21l-4.3-4.3',
-  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
-  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z',
-  x: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zM15 9l-6 6M9 9l6 6',
-  chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
-  play: 'M8 5l12 7-12 7z',
-};
-const Ico = ({ name, size = 22 }) => (
-  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={PATHS[name]} /></svg>
-);
+// The hero card: what each AI tool answers to one customer question (an example, labelled so on the page).
+const ENGINES = [['ChatGPT', 'none'], ['Gemini', 'none'], ['Claude', 'mentioned', 4], ['Google AI Overviews', 'none']];
 
 const STATUS = { none: ['Not mentioned', 'bad'], mentioned: ['Mentioned', 'warn'], linked: ['Linked', 'good'] };
 
@@ -51,6 +45,7 @@ export function IndustryPage({ industry, onGetStarted }) {
   if (!c) return null;
   const q = c.questions;
   const k = c.content;
+  const missing = ENGINES.filter((e) => e[1] === 'none').length;
 
   return (
     <>
@@ -71,26 +66,23 @@ export function IndustryPage({ industry, onGetStarted }) {
 
           <div className="hero-visual">
             <div className="ind-answer-wrap">
-              <figure className="ind-answer" aria-label="Example of an AI answer">
+              <figure className="ind-answer" aria-label="Example of what the AI tools answer">
                 <div className="ind-card-bar">
                   <b className="ind-bar-title"><Ico name="sparkle" size={16} />What AI answers today</b>
                   <span className="pill">Example</span>
                 </div>
                 <div className="ind-answer-body">
                   <p className="ind-ask">{c.chat.question}</p>
-                  <div className="ind-reply">
-                    <span className="ind-bot" aria-hidden="true"><Ico name="sparkle" size={15} /></span>
-                    <div className="ind-reply-in">
-                      <p>{c.chat.intro}</p>
-                      <ol className="ind-picks">
-                        {c.chat.picks.map((p, i) => (
-                          <li key={p.name}><span className="n" aria-hidden="true">{i + 1}</span><span><b>{p.name}</b><span>{p.why}</span></span></li>
-                        ))}
-                      </ol>
-                    </div>
-                  </div>
+                  <ul className="ind-engines">
+                    {ENGINES.map(([name, st, pos]) => (
+                      <li key={name}>
+                        <span className="ind-eng"><span className="ind-bot" aria-hidden="true"><Ico name="sparkle" size={13} /></span>{name}</span>
+                        <span className={'ind-tag ' + STATUS[st][1]}>{STATUS[st][0]}{pos ? ` · #${pos}` : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <figcaption className="ind-missing"><Ico name="x" size={16} />{c.chat.missing}</figcaption>
+                <figcaption className="ind-missing"><Ico name="x" size={16} />Your {c.one} is missing from {missing} of {ENGINES.length} AI answers</figcaption>
               </figure>
               <div className="ind-tiles">
                 <div><span>AI visibility score</span><p><b>{c.audit.score}</b><small>/100</small><span className="ind-tag bad">Low</span></p></div>
@@ -127,7 +119,7 @@ export function IndustryPage({ industry, onGetStarted }) {
       {/* ── How we help ──────────────────────────────────────── */}
       <section className="sec tint bordered" id="how">
         <div className="sec-in">
-          <SectionHead center eyebrow="How we help" title="How we get movers recommended" />
+          <SectionHead center eyebrow="How we help" title={c.howTitle} />
           <ol className="ind-steps">
             {c.steps.map((s, i) => (
               <li key={s.title}>
@@ -145,7 +137,7 @@ export function IndustryPage({ industry, onGetStarted }) {
       <section className="sec" id="content">
         <div className="sec-in">
           <div className="ind-content-head">
-            <SectionHead eyebrow="Content we create and auto-publish" title="One moving question. A week of content, auto-published." lead={k.lead} />
+            <SectionHead eyebrow="Content we create and auto-publish" title={c.contentTitle} lead={k.lead} />
             <div className="question-bubble"><Ico name="chat" size={18} /><span>“{k.question}”</span></div>
           </div>
           <div className="ind-content">
@@ -222,18 +214,25 @@ export function IndustryPage({ industry, onGetStarted }) {
           {c.clients?.length > 0 && (<>
             <div className="sec-head center"><p className="eyebrow">Our clients</p><h2>{c.clientsTitle}</h2></div>
             <ul className="ind-clients">
-              {c.clients.map((cl) => (
-                <li key={cl.name}>
-                  <span className="ind-mono" aria-hidden="true">{cl.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}</span>
-                  <span className="ind-client"><b>{cl.name}</b>{cl.legal && cl.legal !== cl.name && <small>{cl.legal}</small>}</span>
-                </li>
-              ))}
+              {c.clients.map((cl) => {
+                const logo = clientByName(cl.name)?.logo;
+                return (
+                  <li key={cl.name}>
+                    <span className="ind-clogo">
+                      {logo
+                        ? <img src={logo} alt={cl.name} loading="lazy" />
+                        : <span className="ind-mono" aria-hidden="true">{cl.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}</span>}
+                    </span>
+                    <span className="ind-client"><b>{cl.name}</b>{cl.legal && cl.legal !== cl.name && <small>{cl.legal}</small>}</span>
+                  </li>
+                );
+              })}
             </ul>
           </>)}
           <div className="ind-plans">
             <div>
               <h3>Start with a free audit. Pick a plan when you’re ready.</h3>
-              <p>Simple plans for moving companies, from AI tracking to a full content engine that auto-publishes for you every week.</p>
+              <p>{c.plansText}</p>
             </div>
             <div className="ind-plans-cta">
               <a className="btn btn-ghost-light btn-lg" href="/pricing" onClick={(e) => followLandingLink(e, '/pricing')}>See plans and prices →</a>

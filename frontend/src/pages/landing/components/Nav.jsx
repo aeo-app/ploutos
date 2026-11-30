@@ -5,6 +5,7 @@ import { followLandingLink } from '../scrollUtils';
 export const NAV_LINKS = [
   { label: 'How it works', href: '/how-it-works' },
   { label: 'Features', href: '/features' },
+  { label: 'Who we help', href: '/who-we-help' },
   // Hidden for now. To show the "Industries" list (INDUSTRY_LINKS below) again, add back: { label: 'Industries', menu: true },
   { label: 'Pricing', href: '/pricing' },
   { label: 'FAQ', href: '/faq' },

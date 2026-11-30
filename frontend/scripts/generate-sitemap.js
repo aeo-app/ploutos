@@ -29,6 +29,17 @@ const SITE_URL = process.env.SITE_URL || 'https://www.aeo-app.ai';
 const BLOG_CONTENT_DIR = path.join(__dirname, '..', 'src', 'content', 'blog');
 const OUTPUT_PATH = path.join(__dirname, '..', 'public', 'sitemap.xml');
 
+// The industry pages (/for/<slug>), read from src/pages/landing/industries/industryPages.js so this list can't drift.
+const INDUSTRY_FILE = path.join(__dirname, '..', 'src', 'pages', 'landing', 'industries', 'industryPages.js');
+function loadIndustryPages() {
+  const text = fs.readFileSync(INDUSTRY_FILE, 'utf8');
+  const out = [];
+  const re = /slug: '([a-z0-9-]+)'.*?name: '([^']+)', plural: '([^']+)'/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ slug: m[1], name: m[2], plural: m[3] });
+  return out;
+}
+
 function parseDateFromFrontmatter(raw) {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
@@ -68,9 +79,9 @@ function generate() {
 
   const entries = [
     urlEntry(`${SITE_URL}/`, today, 'weekly', '1.0'),
-    ...['how-it-works', 'features', 'pricing', 'faq'].map(s => urlEntry(`${SITE_URL}/${s}`, today, 'monthly', '0.8')),
+    ...['how-it-works', 'features', 'who-we-help', 'pricing', 'faq'].map(s => urlEntry(`${SITE_URL}/${s}`, today, 'monthly', '0.8')),
     // Industry pages (src/pages/landing/industries/industryPages.js)
-    ...['for/moving-companies'].map(s => urlEntry(`${SITE_URL}/${s}`, today, 'monthly', '0.8')),
+    ...loadIndustryPages().map(p => urlEntry(`${SITE_URL}/for/${p.slug}`, today, 'monthly', '0.8')),
     urlEntry(`${SITE_URL}/blog`, today, 'weekly', '0.8'),
     ...posts.map(p => urlEntry(`${SITE_URL}/blog/${p.slug}`, p.date || today, 'monthly', '0.7')),
   ];
