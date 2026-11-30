@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { loadBlogPosts, formatBlogDate, estimateReadTime } from '../utils/blogPosts';
+import { openAuthScreen } from '../context/AuthContext';
+import Nav from './landing/components/Nav.jsx';
+import Footer from './landing/components/Footer.jsx';
+import './landing/LandingPage.css';
 import s from './PublicBlogIndexPage.module.css';
 
 /**
@@ -34,9 +38,9 @@ export function PublicBlogIndexPage({ initialPosts }) {
 
   return (
     <div className={s.wrap}>
-      <div className={s.topBar}>
-        <a href="/" className={s.brand}>aeo-app<span className={s.brandAccent}>.ai</span></a>
-        <a href="/" className={s.homeLink}>← Back to home</a>
+      {/* The same navbar and footer as the home page. Their styles are scoped to "landingPage", so only these two parts use them. */}
+      <div className={`landingPage ${s.navWrap}`}>
+        <Nav active="/blog" onSignIn={() => openAuthScreen('login')} onGetStarted={() => openAuthScreen('signup')} />
       </div>
 
       <div className={s.content}>
@@ -44,7 +48,21 @@ export function PublicBlogIndexPage({ initialPosts }) {
         <p className={s.pageSub}>Articles and updates from the AEO-APP.ai team.</p>
 
         {error && <div className={s.error}>{error}</div>}
-        {posts === undefined && !error && <div className={s.loading}>Loading…</div>}
+        {posts === undefined && !error && (
+          <div className={s.grid} role="status" aria-label="Loading articles">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className={`${s.card} ${s.skeletonCard}`} aria-hidden="true">
+                <div className={`${s.cardImage} ${s.skeleton}`} />
+                <div className={s.cardBody}>
+                  <div className={`${s.skeleton} ${s.skMeta}`} />
+                  <div className={`${s.skeleton} ${s.skTitle}`} />
+                  <div className={`${s.skeleton} ${s.skLine}`} />
+                  <div className={`${s.skeleton} ${s.skLine} ${s.short}`} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {posts && posts.length === 0 && <div className={s.loading}>No posts yet.</div>}
 
         <div className={s.grid}>
@@ -65,6 +83,10 @@ export function PublicBlogIndexPage({ initialPosts }) {
             </a>
           ))}
         </div>
+      </div>
+
+      <div className="landingPage">
+        <Footer />
       </div>
     </div>
   );

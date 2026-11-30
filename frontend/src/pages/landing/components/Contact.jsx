@@ -13,7 +13,8 @@ const COUNTRY_CODES = {
 
 // The details typed here are handed to the real sign-up form (which creates the
 // account and sends the verification code), instead of being collected twice.
-export default function Contact({ onStart }) {
+// `title` and `text` let a page (e.g. an industry page) word the heading for its own visitors.
+export default function Contact({ onStart, title = 'See what AEO App can create for your business.', text = 'Free audit and 1 week of content, ready in about 60 seconds. No credit card.' }) {
   const [data, setData] = useState({ site: '', name: '', email: '', country: '' });
   const [error, setError] = useState('');
 
@@ -30,8 +31,8 @@ export default function Contact({ onStart }) {
     <section className="cta-sec" id="cta">
       <div className="cta-in">
         <div className="cta-copy">
-          <h2>See what AEO App can create for your business.</h2>
-          <p>Free audit and 1 week of content, ready in about 60 seconds. No credit card.</p>
+          <h2>{title}</h2>
+          <p>{text}</p>
         </div>
         <div className="cta-card">
           <form onSubmit={submit} noValidate>

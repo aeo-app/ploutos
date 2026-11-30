@@ -17,8 +17,8 @@ export default function Studio() {
         <div className="studio-head">
           <div className="studio-title">
             <p className="eyebrow">AI content studio</p>
-            <h2>One guest question. Five ready-to-post pieces.</h2>
-            <p className="lead">Blogs, reels, posters and social posts, with images and video made for you. Here's what we created for a beach resort from one question.</p>
+            <h2>One customer question. Content for every channel.</h2>
+            <p className="lead">AI recommends businesses that answer people’s questions online. So we turn each question into a blog, a reel, a poster and posts for every channel, in your brand style. Here’s what we made for a beach resort from one question.</p>
           </div>
           <div className="question-bubble">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>

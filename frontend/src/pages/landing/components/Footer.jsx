@@ -1,4 +1,4 @@
-import { scrollToSection } from '../scrollUtils';
+import { followLandingLink, scrollToSection } from '../scrollUtils';
 
 function FootCol({ title, links }) {
   return (
@@ -11,7 +11,7 @@ function FootCol({ title, links }) {
               href={l.href}
               target={l.openInNewTab ? '_blank' : undefined}
               rel={l.openInNewTab ? 'noopener noreferrer' : undefined}
-              onClick={l.section ? (e) => scrollToSection(l.section, e) : undefined}
+              onClick={l.section ? (e) => scrollToSection(l.section, e) : l.openInNewTab ? undefined : (e) => followLandingLink(e, l.href)}
             >
               {l.label}
             </a>
@@ -35,6 +35,7 @@ export default function Footer() {
             { label: 'Content studio', href: '/how-it-works#studio' },
             { label: 'Features', href: '/features' },
             { label: 'Pricing', href: '/pricing' },
+            { label: 'For moving companies', href: '/for/moving-companies' },
           ]} />
           <FootCol title="Company" links={[
             { label: 'About', href: '#' },

@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAeo, usePromptRows } from './AeoContext';
 import { Icon } from './Icon';
 import { ResultBadge, EstimatedBadge, checkedLine } from './dashParts';
 import { RealAnswersButton } from './RealAnswers';
+import { RankMeBar, useFirstPick } from './RankMeBar';
 import { engineNames, isReal, promptVis, num, searchesTitle } from './utils';
 
 /* The Prompts page: questions people ask AI, how each AI tool answers them, and which ones to win.
@@ -51,6 +52,8 @@ export function PromptsView() {
 
   const sel = saved.selected_prompts;
   const count = sel.length;
+  const cardRef = useRef(null);
+  const attn = useFirstPick(count);
   const open = rows.filter(r => !r.locked);
   const locked = rows.filter(r => r.locked);
   const made = useMemo(() => new Set(Object.values(content.strategy || {}).map(c => c && c.prompt).filter(Boolean)), [content.strategy]);
@@ -138,7 +141,7 @@ export function PromptsView() {
         <div><b>3</b><span>Tick the ones you want to win and click Rank Me High. We'll create content to help AI recommend you.</span></div>
       </div>
 
-      <section className="dv-card pp-card" data-print-card data-testid="prompts-card">
+      <section ref={cardRef} className="dv-card pp-card" data-print-card data-testid="prompts-card">
         <div className="pp-tools dv-nopr">
           <div className="dv-seg" role="tablist" aria-label="Filter questions">
             {[['all', 'All', counts.all], ['mentions', 'Mentions you', counts.mentions], ['opps', 'Opportunities', counts.opps]].map(([v, l, c]) => (
@@ -160,7 +163,7 @@ export function PromptsView() {
           </div>
           <div className="pp-rank">
             <div className="dv-row-c">
-              <button type="button" className="dv-btn primary lg" disabled={!count} onClick={rank} data-testid="rank-me" style={{ opacity: count ? 1 : .45 }}><Icon name="sparkles" size={16} />{count ? `Rank Me High (${count})` : 'Rank Me High'}</button>
+              <button type="button" className={`dv-btn primary lg${attn ? ' dv-attn' : ''}`} disabled={!count} onClick={rank} data-testid="rank-me" style={{ opacity: count ? 1 : .45 }}><Icon name="sparkles" size={16} />{count ? `Rank Me High (${count})` : 'Rank Me High'}</button>
               <span className="dv-help" title="We'll create a content plan, blogs and posts for the questions you selected."><Icon name="info" size={16} /></span>
             </div>
             {!count && <span className="dv-tiny">Select at least 1 prompt</span>}
@@ -285,13 +288,7 @@ export function PromptsView() {
           <span className="dv-foot"><Icon name="info" size={13} />{realRun ? `${checkedLine(analysis)} AI answers change over time.` : 'Positions are AI estimates, not live checks of these tools.'}</span>
         </div>
 
-        {count > 0 && (
-          <div className="dv-selbar dv-nopr" data-testid="selbar">
-            <span style={{ fontWeight: 600 }}>{count} prompt{count === 1 ? '' : 's'} selected</span><span style={{ opacity: .4 }} className="dv-dotsep">·</span>
-            <button type="button" onClick={clearSelection}>Clear</button>
-            <button type="button" className="go" onClick={rank}>Rank Me High →</button>
-          </div>
-        )}
+        <RankMeBar count={count} onRank={rank} onClear={clearSelection} watchRef={cardRef} />
       </section>
 
       {hiddenPop && (

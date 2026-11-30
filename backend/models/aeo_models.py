@@ -307,6 +307,17 @@ class AeoStatePatch(BaseModel):
     post_state: Optional[dict[str, dict]] = None
 
 
+class AeoContentStatus(BaseModel):
+    """What has already been generated for the customer, read from the saved content (never generates anything).
+    The dashboard's "Your next steps" uses it to know which steps are done."""
+    content_plans: list[str] = Field(default_factory=list)          # questions with a full content plan
+    content_plan_previews: list[str] = Field(default_factory=list)  # questions with only the free preview of a plan
+    social_calendars: list[str] = Field(default_factory=list)       # questions with a full social calendar
+    blogs: int = 0                                                   # blog drafts written
+    pages: int = 0                                                   # website pages written (content strategy + SEO pages)
+    seo_keywords: list[str] = Field(default_factory=list)           # keywords with a Google SEO strategy (full or preview)
+
+
 class SocialLinkRequest(BaseModel):
     platform: Channel
     url: str = Field(..., min_length=2, max_length=300)

@@ -73,21 +73,35 @@ const localizedFallback = (country) => {
   return FALLBACK_PLANS.map((p, i) => ({ ...p, currency, amount: FALLBACK_AMOUNTS[currency][i] }));
 };
 
-export default function Pricing({ onStartTrial, initialPlans }) {
-  const [plans, setPlans] = useState(initialPlans || null);
+// The plans are fetched once per visit and kept, so opening the Pricing tab again shows them at once.
+let plansCache = null;
+let plansRequest = null;
 
-  useEffect(() => {
-    if (initialPlans) return;
+/** Starts loading the plans early (the landing page calls this on open), so they are usually ready before Pricing is opened. */
+export function preloadPlans() {
+  if (plansCache) return Promise.resolve(plansCache);
+  if (!plansRequest) {
     const country = getBrowserCountry();
-    const query = `?country=${encodeURIComponent(country)}`;
-
-    fetch(`${BASE}/payment/plans${query}`)
+    plansRequest = fetch(`${BASE}/payment/plans?country=${encodeURIComponent(country)}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`status ${res.status}`))))
-      .then((data) => setPlans(data.plans || localizedFallback(country)))
+      .then((data) => data.plans || localizedFallback(country))
       .catch((err) => {
         console.error('[Pricing] Could not load plans from', `${BASE}/payment/plans`, '—', err.message);
-        setPlans(localizedFallback(country));
-      });
+        return localizedFallback(country);
+      })
+      .then((list) => { plansCache = list; return list; });
+  }
+  return plansRequest;
+}
+
+export default function Pricing({ onStartTrial, initialPlans }) {
+  const [plans, setPlans] = useState(initialPlans || plansCache);
+
+  useEffect(() => {
+    if (plans) return undefined;
+    let live = true;
+    preloadPlans().then((list) => { if (live) setPlans(list); });
+    return () => { live = false; };
     // eslint-disable-next-line
   }, []);
 

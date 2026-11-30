@@ -1,5 +1,5 @@
 const POST_TO = ['Google Business Profile', 'Instagram', 'Facebook', 'YouTube', 'LinkedIn', 'Forums & backlinks'];
-const FOUND_ON = ['ChatGPT', 'Gemini', 'Perplexity', 'Copilot', 'Claude', 'Grok', 'Meta AI', 'DeepSeek', 'Google'];
+const FOUND_ON = ['ChatGPT', 'Gemini', 'Copilot', 'Claude', 'Grok', 'Meta AI', 'DeepSeek', 'Google'];
 
 function Row({ label, items }) {
   return (

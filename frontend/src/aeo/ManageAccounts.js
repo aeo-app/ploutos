@@ -11,7 +11,7 @@ const STATUS = (c) => ({
 /** The "Manage accounts" popup: every channel in one list, with connect / reconnect / disconnect and what we found on the website. */
 export function ManageAccounts({ soc, onClose }) {
   const { state } = useApp();
-  const { channels, acting, connecting, connect, disconnect, rescan, detecting, canScan } = soc;
+  const { channels, acting, connecting, connect, disconnect } = soc;
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
@@ -25,7 +25,6 @@ export function ManageAccounts({ soc, onClose }) {
             <button type="button" className="dv-x" onClick={onClose} title="Close" aria-label="Close"><Icon name="x" size={16} /></button></div>
           <div className="dv-scan">
             <span>We look for your social pages on {hostOf(state.request.url) || 'your website'}</span>
-            <button type="button" className="dv-btn sm" disabled={detecting || !canScan} onClick={rescan}><Icon name="refresh-cw" size={14} />{detecting ? 'Scanning…' : 'Scan website again'}</button>
           </div>
         </div>
         <div className="dv-modal-body">
