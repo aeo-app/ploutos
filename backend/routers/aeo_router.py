@@ -955,11 +955,13 @@ def write_state(patch: AeoStatePatch, user_id: str = Depends(get_current_user_id
     for key in ("blog_state", "post_state"):
         if key in changes:
             # Only the few fields the UI uses, with bounded sizes — this is user-writable storage.
-            allowed = {"drafted": bool, "approved": bool, "pending": bool, "img": str, "v": int, "published": bool, "pub_at": str, "vid": str, "vthumb": str}
+            allowed = {"drafted": bool, "approved": bool, "pending": bool, "img": str, "v": int, "published": bool, "pub_at": str, "vid": str, "vthumb": str,
+                       # Scheduling details of a calendar post: kept, so the date and time chosen with "Schedule post" are not wiped on the next save.
+                       "sched_id": str, "sched_at": str, "needs_reconnect": bool, "conn_warning": str}
             cleaned = {}
             for k, v in list(changes[key].items())[:2000]:
                 if isinstance(v, dict):
-                    cleaned[str(k)[:420]] = {f: v[f] for f, t in allowed.items() if f in v and isinstance(v[f], t) and (f not in ("img", "vid", "vthumb") or len(v[f]) <= 600) and (f != "pub_at" or len(v[f]) <= 40)}
+                    cleaned[str(k)[:420]] = {f: v[f] for f, t in allowed.items() if f in v and isinstance(v[f], t) and (f not in ("img", "vid", "vthumb") or len(v[f]) <= 600) and (f not in ("pub_at", "sched_at", "sched_id") or len(v[f]) <= 64) and (f != "conn_warning" or len(v[f]) <= 300)}
             # Fields owned by our team can't be set (or wiped) from the user's side.
             existing = state.get(key) or {}
             for k, v in existing.items():
