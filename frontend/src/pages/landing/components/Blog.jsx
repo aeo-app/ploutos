@@ -35,7 +35,7 @@ export default function Blog({ initialPosts }) {
         <div className="blog-head">
           <div className="blog-title">
             <p className="eyebrow">From the blog</p>
-            <h2>Practical guides on getting found.</h2>
+            <h2>Blog Posts on AI Search Insights &amp; Trends</h2>
           </div>
           <div className="blog-nav">
             <button type="button" aria-label="Previous articles" onClick={() => scrollByCard(-1)}><ArrowIcon flip /></button>

@@ -11,9 +11,14 @@ class SocialPlatformStatus(BaseModel):
     platform: str  # facebook | instagram | linkedin | google_business
     connected: bool
     account_label: str = ""  # Page/org/location name, for display
-    needs_reconnect: bool = False  # set once a publish attempt hits an
-    # expired/revoked/invalid token — connected stays True (there IS a
-    # stored connection) but it can't actually be used until reconnected
+    needs_reconnect: bool = False  # set only after the platform itself confirmed the
+    # token is invalid — connected stays True (there IS a stored connection)
+    # but it can't actually be used until reconnected
+    state: str = "not_connected"  # not_connected | connected | warning | reconnect
+    warning: str = ""  # short, customer-facing explanation when state is warning/reconnect
+    expires_at: str = ""  # when access ends for good (only for tokens that cannot be refreshed)
+    last_checked_at: str = ""
+    last_error: str = ""  # the platform's own message behind a warning/reconnect (admin views only)
 
 
 class SocialConnectionsStatusResponse(BaseModel):
@@ -68,6 +73,7 @@ class PlatformPublishResult(BaseModel):
     post_id: Optional[str] = None
     error: Optional[str] = None
     needs_reconnect: bool = False
+    retryable: bool = False  # a temporary problem: it will be tried again, nothing was lost
 
 
 class PublishResponse(BaseModel):
@@ -120,9 +126,12 @@ class ScheduledPostSummary(BaseModel):
     caption: str
     image_url: str
     scheduled_time: str
-    status: str  # pending | posted | partial | failed | cancelled
+    status: str  # pending | processing | posted | partial | failed | needs_reconnect | cancelled
     results: list[PlatformPublishResult] = []
     video_url: str = ""
+    waiting_platforms: list[str] = []  # platforms still to be posted (waiting for a reconnect, or for a retry)
+    attempts: int = 0
+    note: str = ""  # e.g. "Waiting for Instagram to be reconnected. Your post is saved."
 
 
 class ScheduledPostListResponse(BaseModel):

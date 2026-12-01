@@ -48,7 +48,7 @@ export function useSocialChannels() {
     const cs = channelState(ch, st, !!progress[ch.platform]);
     const key = cs.key === 'on' ? 'connected' : cs.key === 'off' ? 'connect' : cs.key;   // connected | connect | reconnect | progress
     const f = found[FOUND_KEY[d.id]];
-    return { ...d, ch, name: ch.name, platform: ch.platform, key, account: key === 'connected' ? (st?.account_label || 'Connected account') : '', foundUrl: f || '', foundLabel: f ? shortLink(f) : '' };
+    return { ...d, ch, name: ch.name, platform: ch.platform, key, account: key === 'connected' ? (st?.account_label || 'Connected account') : '', note: cs.note || '', detail: st?.last_error || '', foundUrl: f || '', foundLabel: f ? shortLink(f) : '' };
   });
 
   const connect = async (c) => {
@@ -68,6 +68,18 @@ export function useSocialChannels() {
       setConnecting(null);
     }
   };
+  // Asks the platform whether the saved connection still works; a "Reconnect" that was a false alarm clears itself.
+  const recheck = async (c) => {
+    setConnecting(c.id);
+    try {
+      const st = await socialPublishApi.recheck(c.platform);
+      setStatus(m => ({ ...m, [c.platform]: { ...m[c.platform], ...st } }));
+      toast(st?.needs_reconnect
+        ? { type: 'info', message: `${c.name} still needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.` }
+        : { type: 'success', message: `${c.name} is connected and working.` });
+    } catch (e) { toast({ type: 'info', message: 'We could not check just now. Please try again in a moment.' }); }
+    setConnecting(null);
+  };
   const disconnect = async (c) => {
     try { await socialPublishApi.disconnect(c.platform); setStatus(m => ({ ...m, [c.platform]: { ...m[c.platform], connected: false } })); }
     catch (e) { toast({ type: 'info', message: 'We could not disconnect just now. Please try again in a moment.' }); }
@@ -76,5 +88,5 @@ export function useSocialChannels() {
     try { await detectBrand(); toast({ type: 'success', message: 'We checked your website again.' }); }
     catch (e) { if (e.code !== 'TokenExpired') toast({ type: 'info', message: 'We could not read your website just now. Please try again in a moment.' }); }
   };
-  return { acting, channels, loaded, connecting, connect, disconnect, rescan, detecting, canScan: !!state.request.url };
+  return { acting, channels, loaded, connecting, connect, recheck, disconnect, rescan, detecting, canScan: !!state.request.url };
 }

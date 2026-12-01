@@ -11,7 +11,7 @@ const STATUS = (c) => ({
 /** The "Manage accounts" popup: every channel in one list, with connect / reconnect / disconnect and what we found on the website. */
 export function ManageAccounts({ soc, onClose }) {
   const { state } = useApp();
-  const { channels, acting, connecting, connect, disconnect } = soc;
+  const { channels, acting, connecting, connect, recheck, disconnect } = soc;
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', k);
@@ -34,9 +34,12 @@ export function ManageAccounts({ soc, onClose }) {
               <div key={c.id} className="dv-mrow" style={{ borderTop: i ? '1px solid #f0f0f6' : 0 }}>
                 <div className="dv-ico lg" style={{ background: c.bg, color: c.fg }}><Icon name={c.icon} size={18} /></div>
                 <div className="dv-grow"><span style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 12, color: col }}>{txt}</span>
+                  {c.note && <span style={{ fontSize: 11, color: '#92400e', display: 'block' }}>{c.note}</span>}
+                  {acting && c.detail && <span style={{ fontSize: 11, color: '#6b7280', display: 'block', wordBreak: 'break-word' }}>Platform said: {c.detail}</span>}
                   {c.foundUrl && c.key !== 'connected' && <a href={c.foundUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Found on your website: {c.foundLabel}</a>}</div>
                 {c.key === 'connected' && <button type="button" className="dv-btn danger sm" onClick={() => disconnect(c)}>Disconnect</button>}
                 {c.key === 'connect' && <button type="button" className="dv-btn primary sm" disabled={connecting === c.id} onClick={() => connect(c)}>{connecting === c.id ? 'Opening…' : 'Connect'}</button>}
+                {c.key === 'reconnect' && recheck && <button type="button" className="dv-link" disabled={connecting === c.id} onClick={() => recheck(c)}>Check again</button>}
                 {c.key === 'reconnect' && <button type="button" className="dv-btn warn sm" disabled={connecting === c.id} onClick={() => connect(c)}>Reconnect</button>}
                 {c.key === 'progress' && <button type="button" className="dv-link" disabled={connecting === c.id} onClick={() => connect(c)}>Try again</button>}
               </div>

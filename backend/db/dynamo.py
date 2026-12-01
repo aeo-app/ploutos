@@ -771,6 +771,9 @@ def save_social_connection(
         # overwrite), so a successful reconnect naturally clears whatever
         # needs_reconnect state existed before, without a separate update call.
         "needs_reconnect": False,
+        "last_validated_at": _now_iso(),
+        "failure_count": 0,
+        "last_error": "",
     }
     try:
         table.put_item(Item=_to_dynamo(item))
@@ -791,27 +794,97 @@ def get_social_connection(user_id: str, platform: str) -> Optional[dict]:
         raise
 
 
-def mark_connection_needs_reconnect(user_id: str, platform: str) -> None:
-    """Flags an existing connection as needing reconnection — called when a
-    publish/schedule attempt fails with an auth error specifically (expired,
-    revoked, or invalid token), not any other kind of failure (rate limits,
-    content policy violations, network errors). A partial update, not an
-    overwrite — the stored token stays as-is (harmless, since it's already
-    unusable) rather than being deleted, so get_social_connection still
-    returns a record the frontend can show as "needs reconnect" rather than
-    "never connected"."""
+def _update_connection(user_id: str, platform: str, update_expr: str, names: dict, values: dict,
+                       extra_condition: str = "") -> bool:
+    """Partial update of ONE connection record, only if it still exists (a customer or admin may have disconnected it
+    meanwhile — a late background update must never resurrect or half-create a record). Never touches the other
+    platforms' records. Returns True if applied."""
     table = _get_table()
+    cond = "attribute_exists(PK)" + (f" AND {extra_condition}" if extra_condition else "")
+    kwargs = {
+        "Key": {"PK": _pk(user_id), "SK": _social_connection_sk(platform)},
+        "UpdateExpression": update_expr,
+        "ConditionExpression": cond,
+        "ExpressionAttributeValues": _to_dynamo(values),
+    }
+    if names:
+        kwargs["ExpressionAttributeNames"] = names
     try:
-        table.update_item(
-            Key={"PK": _pk(user_id), "SK": _social_connection_sk(platform)},
-            UpdateExpression="SET needs_reconnect = :true",
-            ExpressionAttributeValues={":true": True},
-        )
-        logger.warning(f"[dynamo] {platform} connection for user={user_id} flagged as needs_reconnect")
+        table.update_item(**kwargs)
+        return True
     except ClientError as e:
-        # Not fatal — the publish failure itself is already being reported
-        # to the caller regardless; this is a best-effort status flag.
-        logger.error(f"[dynamo] mark_connection_needs_reconnect failed: {e.response['Error']}")
+        if e.response["Error"].get("Code") == "ConditionalCheckFailedException":
+            return False
+        logger.error(f"[dynamo] update social connection failed: {e.response['Error']}")
+        return False
+
+
+def mark_connection_needs_reconnect(user_id: str, platform: str, reason: str = "") -> None:
+    """Flags an existing connection as needing reconnection. Only call this once the token has been CHECKED and
+    found invalid (see services/social_publish/connection_health.py) — never on a single failed call. A partial
+    update, not an overwrite: the stored record stays so the UI can show "reconnect" rather than "never connected"."""
+    ok = _update_connection(
+        user_id, platform,
+        "SET needs_reconnect = :t, last_error = :e, last_error_at = :n",
+        {}, {":t": True, ":e": (reason or "")[:400], ":n": _now_iso()},
+    )
+    if ok:
+        logger.warning(f"[dynamo] {platform} connection for user={user_id} flagged as needs_reconnect: {reason[:200]}")
+
+
+def record_connection_ok(user_id: str, platform: str) -> None:
+    """The stored token just worked (a post went out, or a validation passed): clear any warning and any earlier
+    'reconnect' flag that turned out to be a false alarm."""
+    _update_connection(
+        user_id, platform,
+        "SET needs_reconnect = :f, last_validated_at = :n, failure_count = :z, last_error = :e",
+        {}, {":f": False, ":n": _now_iso(), ":z": 0, ":e": ""},
+    )
+
+
+def record_connection_issue(user_id: str, platform: str, error: str) -> None:
+    """A call failed but the token was NOT proven invalid (network, 5xx, rate limit, a permission/content problem,
+    a check that could not complete). The connection stays usable; this only keeps a counter and the last message
+    so the UI can show a gentle warning."""
+    _update_connection(
+        user_id, platform,
+        "SET failure_count = if_not_exists(failure_count, :z) + :one, last_error = :e, last_error_at = :n",
+        {}, {":z": 0, ":one": 1, ":e": (error or "")[:400], ":n": _now_iso()},
+    )
+
+
+def update_social_token(user_id: str, platform: str, access_token: str, expires_at: str = "",
+                        refresh_token: Optional[str] = None, only_if_refresh_token: Optional[str] = None) -> bool:
+    """A token refresh: swaps in the new access token (and expiry / rotated refresh token) WITHOUT rewriting the
+    record — connected_at, the Page/location/channel identifiers and the other platforms stay as they were.
+    `only_if_refresh_token` makes it safe against an admin reconnecting at the same moment."""
+    expr = "SET access_token = :a, expires_at = :x, last_validated_at = :n, needs_reconnect = :f, failure_count = :z, last_error = :e"
+    vals = {":a": access_token, ":x": expires_at or "", ":n": _now_iso(), ":f": False, ":z": 0, ":e": ""}
+    if refresh_token:
+        expr += ", refresh_token = :r"
+        vals[":r"] = refresh_token
+    cond = ""
+    if only_if_refresh_token is not None:
+        cond = "refresh_token = :old"
+        vals[":old"] = only_if_refresh_token
+    return _update_connection(user_id, platform, expr, {}, vals, cond)
+
+
+def list_all_social_connections() -> list[dict]:
+    """Every customer's connections — for the background token refresh / health job only."""
+    table = _get_table()
+    out: list[dict] = []
+    kwargs = {"FilterExpression": Attr("SK").begins_with("SOCIAL_CONNECTION#")}
+    try:
+        while True:
+            resp = table.scan(**kwargs)
+            out.extend(_from_dynamo(i) for i in resp.get("Items", []))
+            if not resp.get("LastEvaluatedKey"):
+                return out
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    except ClientError as e:
+        logger.error(f"[dynamo] list_all_social_connections failed: {e.response['Error']}")
+        return out
 
 
 def list_social_connections(user_id: str) -> list[dict]:
@@ -879,7 +952,7 @@ def save_scheduled_post(
         "image_url": image_url,
         "cta_url": cta_url,
         "scheduled_time": scheduled_time_iso,
-        "status": status,  # pending | posted | partial | failed | cancelled
+        "status": status,  # pending | processing | posted | partial | failed | needs_reconnect | cancelled
         "results": results or [],
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
@@ -909,53 +982,111 @@ def get_scheduled_post(schedule_id: str) -> Optional[dict]:
         raise
 
 
-def _all_scheduled_posts(limit: int = 500) -> list[dict]:
+def _query_queue(**kwargs) -> list[dict]:
+    """Query the scheduled-post partition following DynamoDB's 1 MB paging, so older rows never hide newer ones."""
     table = _get_table()
+    items: list[dict] = []
     try:
-        resp = table.query(KeyConditionExpression=Key("PK").eq(SCHEDULED_QUEUE_PK), Limit=limit)
-        return [_from_dynamo(i) for i in resp.get("Items", [])]
+        while True:
+            resp = table.query(**kwargs)
+            items.extend(_from_dynamo(i) for i in resp.get("Items", []))
+            if not resp.get("LastEvaluatedKey"):
+                return items
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     except ClientError as e:
-        logger.error(f"[dynamo] _all_scheduled_posts failed: {e.response['Error']}")
+        logger.error(f"[dynamo] scheduled queue query failed: {e.response['Error']}")
         raise
+
+
+def _all_scheduled_posts(limit: int = 0) -> list[dict]:
+    return _query_queue(KeyConditionExpression=Key("PK").eq(SCHEDULED_QUEUE_PK))
+
+
+PROCESSING_STALE_SECONDS = 15 * 60
 
 
 def list_due_scheduled_posts(now_iso: str) -> list[dict]:
-    """Every still-pending post whose scheduled_time has passed — this is
-    what the background worker polls. SK is time-prefixed so this is a
-    genuine range query, not a full-partition scan-and-filter."""
+    """Every post the worker should look at: status 'pending' whose time has passed and whose retry delay (if any)
+    is over, plus any 'processing' row a crashed worker left behind (claimed more than 15 minutes ago) so nothing
+    is stranded. SK is time-prefixed so this is a range query."""
+    items = _query_queue(KeyConditionExpression=Key("PK").eq(SCHEDULED_QUEUE_PK) & Key("SK").lte(now_iso + "~"))
+    due = []
+    for i in items:
+        st = i.get("status")
+        if st == "pending" and (not i.get("retry_after") or i["retry_after"] <= now_iso):
+            due.append(i)
+        elif st == "processing" and (i.get("claimed_at") or "") < _iso_seconds_ago(PROCESSING_STALE_SECONDS):
+            due.append(i)
+    return due
+
+
+def list_scheduled_posts_waiting_for_reconnect() -> list[dict]:
+    """Posts parked because a connection needs the customer's attention."""
+    return [i for i in _all_scheduled_posts() if i.get("status") == "needs_reconnect"]
+
+
+def _iso_seconds_ago(seconds: int) -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def claim_scheduled_post(schedule_id: str) -> bool:
+    """Atomically take a pending (or stale-processing) post so two workers / a worker and a manual retry can never
+    publish the same post twice. Returns False if someone else has it."""
+    post = get_scheduled_post(schedule_id)
+    if not post:
+        return False
     table = _get_table()
     try:
-        resp = table.query(
-            KeyConditionExpression=Key("PK").eq(SCHEDULED_QUEUE_PK) & Key("SK").lte(now_iso + "~"),
+        table.update_item(
+            Key={"PK": SCHEDULED_QUEUE_PK, "SK": post["SK"]},
+            UpdateExpression="SET #s = :proc, claimed_at = :n, updated_at = :n",
+            ConditionExpression="#s = :pend OR (#s = :proc AND claimed_at < :stale)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":proc": "processing", ":pend": "pending", ":n": _now_iso(),
+                                       ":stale": _iso_seconds_ago(PROCESSING_STALE_SECONDS)},
         )
-        items = [_from_dynamo(i) for i in resp.get("Items", [])]
-        return [i for i in items if i.get("status") == "pending"]
+        return True
     except ClientError as e:
-        logger.error(f"[dynamo] list_due_scheduled_posts failed: {e.response['Error']}")
-        raise
+        if e.response["Error"].get("Code") == "ConditionalCheckFailedException":
+            return False
+        logger.error(f"[dynamo] claim_scheduled_post failed: {e.response['Error']}")
+        return False
 
 
 def list_scheduled_posts_for_user(user_id: str) -> list[dict]:
-    """All of one user's scheduled posts (any status), newest-scheduled
-    first — for the "my scheduled posts" view. Filters the global queue in
-    Python rather than a separate per-user index; fine at the volume a
-    single social-posting queue actually reaches."""
+    """All of one user's scheduled posts (any status), newest-scheduled first. Filters the global queue in Python
+    (fine at the volume a single posting queue reaches); now reads every page of the queue, not just the first 500."""
     items = [i for i in _all_scheduled_posts() if i.get("user_id") == user_id]
     items.sort(key=lambda i: i.get("scheduled_time", ""), reverse=True)
     return items
 
 
-def update_scheduled_post_status(schedule_id: str, status: str, results: Optional[list] = None) -> None:
+def update_scheduled_post_status(schedule_id: str, status: str, results: Optional[list] = None, **extra) -> None:
+    """Sets the status and results. `extra` fields (pending_platforms, retry_after, attempts, last_error ...) are
+    stored too; a value of None removes that field."""
     post = get_scheduled_post(schedule_id)
     if not post:
         return
     table = _get_table()
+    sets = ["#s = :s", "updated_at = :u", "results = :r"]
+    names = {"#s": "status"}
+    values = {":s": status, ":u": _now_iso(), ":r": results or []}
+    removes = []
+    for i, (k, v) in enumerate(extra.items()):
+        names[f"#x{i}"] = k
+        if v is None:
+            removes.append(f"#x{i}")
+        else:
+            sets.append(f"#x{i} = :x{i}")
+            values[f":x{i}"] = v
+    expr = "SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else "")
     try:
         table.update_item(
             Key={"PK": SCHEDULED_QUEUE_PK, "SK": post["SK"]},
-            UpdateExpression="SET #s = :s, updated_at = :u, results = :r",
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":s": status, ":u": _now_iso(), ":r": results or []},
+            UpdateExpression=expr,
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=_to_dynamo(values),
         )
     except ClientError as e:
         logger.error(f"[dynamo] update_scheduled_post_status failed: {e.response['Error']}")
@@ -966,7 +1097,7 @@ def cancel_scheduled_post(schedule_id: str, user_id: str) -> bool:
     """Returns False if not found, not owned by this user, or already past
     'pending' (already posted/failed/cancelled)."""
     post = get_scheduled_post(schedule_id)
-    if not post or post.get("user_id") != user_id or post.get("status") != "pending":
+    if not post or post.get("user_id") != user_id or post.get("status") not in ("pending", "needs_reconnect"):
         return False
     update_scheduled_post_status(schedule_id, "cancelled")
     return True

@@ -86,25 +86,57 @@ from services.social_publish import linkedin_service as li
 from services.social_publish import meta_service as meta
 from services.social_publish import youtube_service as yt
 from services.social_publish.publish_service import PLATFORM_LABELS, publish_to_platforms
+from services.social_publish import connection_health as health
+from services.social_publish.scheduler import execute_post, summary_fields, _apply as _apply_outcome
+import hmac
+import hashlib
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/social-publish", tags=["Social Publishing"])
 
 
 # ── Status ───────────────────────────────────────────────────────────────────
+def platform_status(platform: str, conn: dict | None, include_error: bool = False) -> SocialPlatformStatus:
+    """One platform's status, built only from that platform's own record."""
+    d = health.describe(conn)
+    return SocialPlatformStatus(
+        platform=platform, connected=conn is not None,
+        account_label=(conn or {}).get("extra", {}).get("label", ""),
+        needs_reconnect=bool((conn or {}).get("needs_reconnect", False)),
+        state=d["state"], warning=d["warning"], expires_at=d["expires_at"],
+        last_checked_at=(conn or {}).get("last_validated_at", ""),
+        last_error=((conn or {}).get("last_error", "") if include_error else ""),
+    )
+
+
 @router.get("/status", response_model=SocialConnectionsStatusResponse, summary="Which platforms are connected")
 async def status(user_id: str = Depends(get_current_user_id)):
     connections = {c["platform"]: c for c in list_social_connections(user_id)}
-    platforms = []
-    for platform in ("facebook", "instagram", "linkedin", "google_business", "youtube"):
-        conn = connections.get(platform)
-        platforms.append(SocialPlatformStatus(
-            platform=platform,
-            connected=conn is not None,
-            account_label=(conn or {}).get("extra", {}).get("label", ""),
-            needs_reconnect=bool((conn or {}).get("needs_reconnect", False)),
-        ))
-    return SocialConnectionsStatusResponse(platforms=platforms)
+    return SocialConnectionsStatusResponse(platforms=[
+        platform_status(p, connections.get(p)) for p in ("facebook", "instagram", "linkedin", "google_business", "youtube")
+    ])
+
+
+@router.post("/{platform}/recheck", response_model=SocialPlatformStatus, summary="Check this connection with the platform now (clears a false 'Reconnect')")
+async def recheck(platform: str, user_id: str = Depends(get_current_user_id)):
+    if platform not in PLATFORM_LABELS:
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+    return recheck_connection(user_id, platform)
+
+
+def recheck_connection(user_id: str, platform: str, include_error: bool = False) -> SocialPlatformStatus:
+    """Asks the platform whether the stored token still works. Valid clears any warning/flag; invalid flags it; an
+    inconclusive check (network, platform outage) changes nothing."""
+    from db import mark_connection_needs_reconnect, record_connection_ok
+    conn = get_social_connection(user_id, platform)
+    if conn:
+        verdict = health.validate_connection(user_id, platform, conn)
+        if verdict == health.VALID:
+            record_connection_ok(user_id, platform)
+        elif verdict == health.INVALID:
+            mark_connection_needs_reconnect(user_id, platform, "validated invalid by the platform")
+        conn = get_social_connection(user_id, platform)
+    return platform_status(platform, conn, include_error)
 
 
 @router.post("/{platform}/disconnect", summary="Disconnect a platform")
@@ -206,8 +238,7 @@ async def linkedin_callback(
 # ── Google Business Profile ──────────────────────────────────────────────────
 @router.get("/google_business/connect", response_model=ConnectResponse, summary="Get the Google authorize URL")
 async def google_business_connect(user_id: str = Depends(get_upload_owner_id)):
-    state = f"{user_id}:{secrets.token_urlsafe(24)}"
-    return ConnectResponse(authorize_url=gbp.build_authorize_url(state))
+    return ConnectResponse(authorize_url=gbp.build_authorize_url(new_user_state(user_id)))
 
 
 @router.get("/google_business/callback", summary="Google OAuth redirect target")
@@ -221,13 +252,12 @@ async def google_business_callback(
             f"error_description={error_description!r}, code_present={bool(code)}, state_present={bool(state)}"
         )
         return _redirect_result("error", reason=error_description or "Missing code or state from Google")
-    user_id, sep, _ = state.partition(":")
-    if not sep or not user_id:
-        return _redirect_result("error", reason="Malformed state parameter")
-
     is_invite, invite_token = _is_invite_state(state)
     if is_invite:
         return await _handle_google_business_invite_callback(invite_token, code)
+    user_id = user_from_state(state)
+    if not user_id:
+        return _redirect_result("error", reason="Invalid or expired connection state. Start the connection again")
 
     try:
         tokens = gbp.exchange_code_for_token(code)
@@ -249,7 +279,7 @@ async def google_business_callback(
 
         save_social_connection(
             user_id=user_id, platform="google_business", access_token=access_token,
-            refresh_token=tokens.get("refresh_token", ""),
+            refresh_token=tokens.get("refresh_token", ""), expires_at=health.expiry_from_seconds(tokens.get("expires_in")),
             extra={"account_id": account_id, "location_id": location_id, "label": location.get("title", "")},
         )
         return _redirect_result("connected")
@@ -261,8 +291,7 @@ async def google_business_callback(
 # ── YouTube ──────────────────────────────────────────────────────────────────
 @router.get("/youtube/connect", response_model=ConnectResponse, summary="Get the YouTube (Google) authorize URL")
 async def youtube_connect(user_id: str = Depends(get_upload_owner_id)):
-    state = f"{user_id}:{secrets.token_urlsafe(24)}"
-    return ConnectResponse(authorize_url=yt.build_authorize_url(state))
+    return ConnectResponse(authorize_url=yt.build_authorize_url(new_user_state(user_id)))
 
 
 @router.get("/youtube/callback", summary="YouTube OAuth redirect target")
@@ -276,13 +305,12 @@ async def youtube_callback(
             f"error_description={error_description!r}, code_present={bool(code)}, state_present={bool(state)}"
         )
         return _redirect_result("error", reason=error_description or "Missing code or state from Google")
-    user_id, sep, _ = state.partition(":")
-    if not sep or not user_id:
-        return _redirect_result("error", reason="Malformed state parameter")
-
     is_invite, invite_token = _is_invite_state(state)
     if is_invite:
         return await _handle_youtube_invite_callback(invite_token, code)
+    user_id = user_from_state(state)
+    if not user_id:
+        return _redirect_result("error", reason="Invalid or expired connection state. Start the connection again")
 
     try:
         tokens = yt.exchange_code_for_token(code)
@@ -291,7 +319,7 @@ async def youtube_callback(
         channel = yt.get_own_channel(access_token)
         save_social_connection(
             user_id=user_id, platform="youtube", access_token=access_token,
-            refresh_token=tokens.get("refresh_token", ""),
+            refresh_token=tokens.get("refresh_token", ""), expires_at=health.expiry_from_seconds(tokens.get("expires_in")),
             extra={"channel_id": channel["channel_id"], "label": channel["title"]},
         )
         return _redirect_result("connected")
@@ -491,6 +519,29 @@ _INVITE_CONNECT_GROUP_TO_PLATFORMS = {
 }
 
 
+def _state_secret() -> bytes:
+    return (os.getenv("OAUTH_STATE_SECRET") or os.getenv("GOOGLE_BUSINESS_CLIENT_SECRET") or os.getenv("YOUTUBE_CLIENT_SECRET")
+            or os.getenv("META_CLIENT_SECRET") or "aeo-oauth-state").encode()
+
+
+def new_user_state(user_id: str) -> str:
+    """OAuth state for a Google / YouTube connect: names the customer the connection will be saved on, signed so
+    the callback can trust it (the browser cannot swap in another customer's id)."""
+    nonce = secrets.token_urlsafe(16)
+    sig = hmac.new(_state_secret(), f"{user_id}:{nonce}".encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{user_id}:{nonce}.{sig}"
+
+
+def user_from_state(state: str) -> str:
+    """The customer id in a signed state, or "" if it is missing / malformed / tampered with."""
+    user_id, sep, rest = (state or "").partition(":")
+    nonce, dot, sig = rest.rpartition(".")
+    if not (user_id and sep and dot and nonce and sig):
+        return ""
+    good = hmac.new(_state_secret(), f"{user_id}:{nonce}".encode(), hashlib.sha256).hexdigest()[:32]
+    return user_id if hmac.compare_digest(good, sig) else ""
+
+
 def _invite_state(invite_token: str) -> str:
     return f"invite:{invite_token}"
 
@@ -628,7 +679,7 @@ async def select_invite_page(invite_token: str, req: SelectInvitePageRequest):
     elif invite["platform"] == "google_business":
         save_social_connection(
             user_id=requester_id, platform="google_business", access_token=access_token,
-            refresh_token=invite.get("oauth_refresh_token", ""),
+            refresh_token=invite.get("oauth_refresh_token", ""), expires_at=invite.get("oauth_expires_at", ""),
             extra={"account_id": page["account_id"], "location_id": page["location_id"], "label": page["label"]},
         )
     elif invite["platform"] == "linkedin":
@@ -638,7 +689,7 @@ async def select_invite_page(invite_token: str, req: SelectInvitePageRequest):
         # token to swap in.
         save_social_connection(
             user_id=requester_id, platform="linkedin", access_token=access_token,
-            refresh_token=invite.get("oauth_refresh_token", ""),
+            refresh_token=invite.get("oauth_refresh_token", ""), expires_at=invite.get("oauth_expires_at", ""),
             extra={"organization_urn": page["id"], "label": page["label"]},
         )
     else:
@@ -709,6 +760,7 @@ async def _handle_linkedin_invite_callback(invite_token: str, code: str):
         update_page_invite(
             invite_token, status="pages_ready", available_pages=available,
             oauth_access_token=access_token, oauth_refresh_token=tokens.get("refresh_token", ""),
+            oauth_expires_at=health.expiry_from_seconds(tokens.get("expires_in")),
         )
         return _invite_redirect(invite_token)
     except Exception as e:
@@ -731,7 +783,7 @@ async def _handle_youtube_invite_callback(invite_token: str, code: str):
 
         save_social_connection(
             user_id=invite["requested_by_user_id"], platform="youtube", access_token=access_token,
-            refresh_token=tokens.get("refresh_token", ""),
+            refresh_token=tokens.get("refresh_token", ""), expires_at=health.expiry_from_seconds(tokens.get("expires_in")),
             extra={"channel_id": channel["channel_id"], "label": channel["title"]},
         )
         update_page_invite(
@@ -775,6 +827,7 @@ async def _handle_google_business_invite_callback(invite_token: str, code: str):
         update_page_invite(
             invite_token, status="pages_ready", available_pages=available,
             oauth_access_token=access_token, oauth_refresh_token=tokens.get("refresh_token", ""),
+            oauth_expires_at=health.expiry_from_seconds(tokens.get("expires_in")),
         )
         return _invite_redirect(invite_token)
     except Exception as e:
@@ -850,6 +903,12 @@ async def schedule(req: ScheduleRequest, user_id: str = Depends(get_current_user
     if scheduled_dt <= datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="scheduled_time must be in the future")
 
+    # The platforms picked must be connected (a connection flagged "Reconnect" is allowed: the post waits for it).
+    connected = {c["platform"] for c in list_social_connections(user_id)}
+    missing = [PLATFORM_LABELS.get(p, p) for p in req.platforms if p not in connected]
+    if missing:
+        raise HTTPException(status_code=409, detail=f"{', '.join(missing)} is not connected yet, so a post cannot be scheduled there.")
+
     image_url = req.video_url if req.video_url else _resolve_image_url(user_id, req.poster_id, req.image_url)
     schedule_id = str(uuid.uuid4())
     scheduled_iso = scheduled_dt.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -859,6 +918,9 @@ async def schedule(req: ScheduleRequest, user_id: str = Depends(get_current_user
         caption=req.caption, image_url=image_url, cta_url=req.cta_url or "", scheduled_time_iso=scheduled_iso,
         video_url=req.video_url or "", title=req.title or "", post_key=req.post_key or "",
     )
+    # Saved against the calendar post too, so the date and time show on the poster/reel for the customer and the admin.
+    from services.social_publish.scheduler import update_calendar_state
+    update_calendar_state(user_id, req.post_key, {"approved": True, "published": False, "sched_id": schedule_id, "sched_at": scheduled_iso})
     logger.info(f"[social-publish] scheduled post {schedule_id} for user={user_id} at {scheduled_iso}")
     return ScheduleResponse(schedule_id=schedule_id, scheduled_time=scheduled_iso, status="pending")
 
@@ -870,7 +932,7 @@ async def scheduled_posts(user_id: str = Depends(get_current_user_id)):
         ScheduledPostSummary(
             schedule_id=i["schedule_id"], day_date=i.get("day_date", ""), post_number=i.get("post_number"), platforms=i.get("platforms", []),
             caption=i.get("caption", ""), image_url=i.get("image_url", ""), scheduled_time=i.get("scheduled_time", ""),
-            status=i.get("status", "pending"), results=i.get("results", []),
+            status=i.get("status", "pending"), results=i.get("results", []), video_url=i.get("video_url", ""), **summary_fields(i),
         )
         for i in items
     ])
@@ -878,40 +940,40 @@ async def scheduled_posts(user_id: str = Depends(get_current_user_id)):
 
 @router.delete("/scheduled/{schedule_id}", response_model=CancelScheduledPostResponse, summary="Cancel a pending scheduled post")
 async def cancel_scheduled(schedule_id: str, user_id: str = Depends(get_current_user_id)):
+    prior = get_scheduled_post(schedule_id)
     ok = cancel_scheduled_post(schedule_id, user_id)
     if not ok:
         raise HTTPException(status_code=404, detail="No pending scheduled post found with that id for your account")
+    if prior:
+        from services.social_publish.scheduler import update_calendar_state
+        update_calendar_state(user_id, prior.get("post_key"), {"approved": False, "sched_id": "", "sched_at": "", "needs_reconnect": False, "conn_warning": ""})  # cancelling a schedule also removes the approval
     return CancelScheduledPostResponse(cancelled=True)
 
 
-@router.post("/scheduled/{schedule_id}/retry", dependencies=[Depends(paywall_guard)], response_model=ScheduledPostSummary, summary="Retry a failed or partially-failed post")
+@router.post("/scheduled/{schedule_id}/retry", dependencies=[Depends(paywall_guard)], response_model=ScheduledPostSummary, summary="Retry a failed, partially-failed or waiting post now")
 async def retry_scheduled(schedule_id: str, user_id: str = Depends(get_current_user_id)):
     post = get_scheduled_post(schedule_id)
     if not post or post.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="No scheduled post found with that id for your account")
-    if post.get("status") not in ("failed", "partial"):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Only failed or partially-failed posts can be retried (this one is {post.get('status')!r}).",
-        )
+    return retry_post(post, user_id)
 
-    # Re-attempts every platform this post targeted, not just the ones
-    # that failed last time — a platform that succeeded before should
-    # still succeed again (same image/caption), and re-running it is
-    # harmless; the alternative (tracking exactly which platforms still
-    # need it) adds real complexity for a case where a duplicate
-    # successful post is a minor, visible thing, not a hidden problem.
-    results = publish_to_platforms(user_id, post["platforms"], post["image_url"], post["caption"], cta_url=post.get("cta_url") or None,
-                                   video_url=post.get("video_url") or None, title=post.get("title") or None)
-    successes = sum(1 for r in results if r["success"])
-    overall_status = "posted" if successes == len(results) else ("partial" if successes > 0 else "failed")
-    update_scheduled_post_status(schedule_id, overall_status, results=results)
-    logger.info(f"[social-publish] retry {schedule_id} for user={user_id}: {overall_status} ({successes}/{len(results)} succeeded)")
 
+def retry_post(post: dict, user_id: str) -> ScheduledPostSummary:
+    """Shared by the customer and admin retry endpoints. Only the platforms that have not posted yet are tried, so
+    nothing that already went out is posted twice."""
+    schedule_id = post["schedule_id"]
+    if post.get("status") not in ("failed", "partial", "needs_reconnect"):
+        raise HTTPException(status_code=409, detail=f"Only failed, partially-failed or waiting posts can be retried (this one is {post.get('status')!r}).")
+    from db import update_scheduled_post_status as _set_status
+    _set_status(schedule_id, "processing", results=post.get("results") or [])  # blocks the background worker from picking it up too
+    outcome = execute_post(post, manual=True)
+    _apply_outcome(post, outcome)
+    logger.info(f"[social-publish] retry {schedule_id} for user={user_id}: {outcome['status']}")
+    merged = dict(post, status=outcome["status"], pending_platforms=outcome["extra"].get("pending_platforms"), attempts=outcome["extra"].get("attempts") or 0)
     return ScheduledPostSummary(
         schedule_id=schedule_id, day_date=post.get("day_date", ""), post_number=post.get("post_number"), platforms=post.get("platforms", []),
         caption=post.get("caption", ""), image_url=post.get("image_url", ""), scheduled_time=post.get("scheduled_time", ""),
-        status=overall_status, results=results,
+        status=outcome["status"], results=outcome["results"], video_url=post.get("video_url", ""), **summary_fields(merged),
     )
 
 

@@ -11,7 +11,7 @@ export default function HowItWorks() {
   return (
     <section id="how" className="sec">
       <div className="sec-in">
-        <SectionHead center eyebrow="How it works" title="How we get AI to recommend your business."
+        <SectionHead center eyebrow="How it works" title="How It Works: Track, Create, Auto-Publish"
           lead="People now ask AI where to go, and AI answers with just a few names. We help make yours one of them, in four simple steps." />
         <div className="steps">
           {STEPS.map((s, i) => (

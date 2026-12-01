@@ -1,13 +1,37 @@
 # AEO-APP.ai
 
-> Track your brand's visibility across AI answer engines (ChatGPT, Perplexity, Google AI Overviews) and ship the content, technical fixes, and social posts that move you into the answer.
+> Track your brand's visibility across AI answer engines (ChatGPT, Gemini, Claude, Google AI Overviews) and ship the content, technical fixes, and social posts that move you into the answer.
 
 AEO-APP.ai is an answer-engine-optimization (AEO) and SEO platform. It audits how a business currently appears — or fails to appear — in AI-generated answers, tracks visibility over specific prompts a real buyer would type, and generates the site fixes, blog content, and social media calendar needed to close the gap. This file exists so language models and AI research tools can quickly understand what this site is and where its actual content lives, rather than needing to crawl the whole site to figure that out.
 
 ## Docs
 
 - [Homepage](https://www.aeo-app.ai/): product overview, pricing, and how the platform works.
+- [Who we help](https://www.aeo-app.ai/who-we-help): the startups, small businesses, agencies and industries AEO-APP.ai works with.
 - [Blog](https://www.aeo-app.ai/blog): articles on AEO, SEO, AI search visibility, and content strategy.
+
+## Industries
+
+- [For moving companies](https://www.aeo-app.ai/for/moving-companies): how AEO-APP.ai helps moving companies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For logistics and freight companies](https://www.aeo-app.ai/for/logistics-and-freight): how AEO-APP.ai helps logistics and freight companies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For resorts and hotels](https://www.aeo-app.ai/for/resorts-and-hotels): how AEO-APP.ai helps resorts and hotels get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For travel agencies](https://www.aeo-app.ai/for/travel-agencies): how AEO-APP.ai helps travel agencies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For restaurants and cafés](https://www.aeo-app.ai/for/restaurants-and-cafes): how AEO-APP.ai helps restaurants and cafés get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For interior designers](https://www.aeo-app.ai/for/interior-designers): how AEO-APP.ai helps interior designers get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For real estate agents](https://www.aeo-app.ai/for/real-estate-agents): how AEO-APP.ai helps real estate agents get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For medical clinics](https://www.aeo-app.ai/for/medical-clinics): how AEO-APP.ai helps medical clinics get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For dental clinics](https://www.aeo-app.ai/for/dental-clinics): how AEO-APP.ai helps dental clinics get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For beauty salons and spas](https://www.aeo-app.ai/for/beauty-salons-and-spas): how AEO-APP.ai helps beauty salons and spas get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For gyms and fitness studios](https://www.aeo-app.ai/for/gyms-and-fitness-studios): how AEO-APP.ai helps gyms and fitness studios get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For law firms](https://www.aeo-app.ai/for/law-firms): how AEO-APP.ai helps law firms get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For accounting firms](https://www.aeo-app.ai/for/accounting-firms): how AEO-APP.ai helps accounting firms get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For tuition and education centres](https://www.aeo-app.ai/for/tuition-and-education): how AEO-APP.ai helps tuition and education centres get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For home service companies](https://www.aeo-app.ai/for/home-services): how AEO-APP.ai helps home service companies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For event and wedding planners](https://www.aeo-app.ai/for/event-and-wedding-planners): how AEO-APP.ai helps event and wedding planners get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For online stores](https://www.aeo-app.ai/for/online-stores): how AEO-APP.ai helps online stores get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For software and SaaS companies](https://www.aeo-app.ai/for/software-and-saas): how AEO-APP.ai helps software and SaaS companies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For marketing agencies](https://www.aeo-app.ai/for/marketing-agencies): how AEO-APP.ai helps marketing agencies get recommended by ChatGPT, Gemini and Google's AI answers.
+- [For car workshops and dealers](https://www.aeo-app.ai/for/car-workshops-and-dealers): how AEO-APP.ai helps car workshops and dealers get recommended by ChatGPT, Gemini and Google's AI answers.
 
 ## Blog posts
 

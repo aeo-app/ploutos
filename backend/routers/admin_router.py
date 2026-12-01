@@ -415,6 +415,7 @@ from models.social_publish_models import (
     UploadMediaResponse,
 )
 from services.media_upload_service import MediaUploadError, upload_image as _upload_image
+from services.social_publish.scheduler import summary_fields as _post_summary_fields
 from services.social_publish.publish_service import publish_to_platforms as _publish_to_platforms
 from routers.social_publish_router import _resolve_image_url as _resolve_social_image_url
 from fastapi import File as _File, UploadFile as _UploadFile
@@ -428,16 +429,54 @@ from datetime import datetime as _datetime, timezone as _timezone
     summary="Which social platforms this customer has connected",
 )
 async def user_social_status(user_id: str, admin_id: str = Depends(require_admin)):
+    from routers.social_publish_router import platform_status
     connections = {c["platform"]: c for c in _list_social_connections(user_id)}
-    platforms = []
-    for platform in ("facebook", "instagram", "linkedin", "google_business", "youtube"):
-        conn = connections.get(platform)
-        platforms.append(SocialPlatformStatus(
-            platform=platform, connected=conn is not None,
-            account_label=(conn or {}).get("extra", {}).get("label", ""),
-            needs_reconnect=bool((conn or {}).get("needs_reconnect", False)),
-        ))
-    return SocialConnectionsStatusResponse(platforms=platforms)
+    return SocialConnectionsStatusResponse(platforms=[
+        platform_status(p, connections.get(p), include_error=True) for p in ("facebook", "instagram", "linkedin", "google_business", "youtube")
+    ])
+
+
+@router.get(
+    "/social-publish/scheduler-status",
+    summary="Is the scheduled-post worker keeping up? Counts by status and any post that is overdue",
+)
+async def social_scheduler_status(admin_id: str = Depends(require_admin)):
+    from db.dynamo import _all_scheduled_posts
+    now = _datetime.now(_timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    rows = _all_scheduled_posts()
+    counts: dict = {}
+    for r in rows:
+        counts[r.get("status", "?")] = counts.get(r.get("status", "?"), 0) + 1
+    overdue = [
+        {"schedule_id": r["schedule_id"], "user_id": r.get("user_id"), "scheduled_time": r.get("scheduled_time"),
+         "platforms": r.get("platforms"), "attempts": r.get("attempts", 0), "retry_after": r.get("retry_after", "")}
+        for r in rows if r.get("status") == "pending" and r.get("scheduled_time", "") < now and not r.get("retry_after")
+    ]
+    return {"now": now, "total": len(rows), "by_status": counts, "overdue_pending": overdue[:50],
+            "note": "overdue_pending should be empty; a post stays here only for the minute before the worker picks it up."}
+
+
+@router.get(
+    "/users/{user_id}/social-publish/{platform}/diagnose",
+    summary="Why does this connection show 'Reconnect'? Shows the error that flagged it and what the platform says now",
+)
+async def admin_diagnose_connection(user_id: str, platform: str, admin_id: str = Depends(require_admin)):
+    from services.social_publish.connection_health import diagnose
+    if platform not in ("facebook", "instagram", "linkedin", "google_business", "youtube"):
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+    return diagnose(user_id, platform)
+
+
+@router.post(
+    "/users/{user_id}/social-publish/{platform}/recheck",
+    response_model=SocialPlatformStatus,
+    summary="Check one of a customer's connections with the platform now (clears a false 'Reconnect')",
+)
+async def admin_recheck_for_user(user_id: str, platform: str, admin_id: str = Depends(require_admin)):
+    from routers.social_publish_router import recheck_connection
+    if platform not in ("facebook", "instagram", "linkedin", "google_business", "youtube"):
+        raise HTTPException(status_code=404, detail=f"Unknown platform: {platform}")
+    return recheck_connection(user_id, platform, include_error=True)
 
 
 @router.get(
@@ -463,8 +502,7 @@ async def admin_connect_for_user(user_id: str, group: str, admin_id: str = Depen
         build = sp.meta.build_authorize_url if group == "meta" else sp.li.build_authorize_url
         url = build(sp._invite_state(token))
     else:
-        state = f"{user_id}:{_secrets.token_urlsafe(24)}"
-        url = (sp.gbp if group == "google_business" else sp.yt).build_authorize_url(state)
+        url = (sp.gbp if group == "google_business" else sp.yt).build_authorize_url(sp.new_user_state(user_id))
     logger.info(f"[admin] {admin_id} started a {group} connection for customer {user_id}")
     return {"authorize_url": url}
 
@@ -544,9 +582,11 @@ async def admin_schedule(user_id: str, req: SocialScheduleRequest, admin_id: str
     # Scheduling for a customer only makes sense for channels the customer has connected (and that still work).
     conns = {c["platform"]: c for c in _list_social_connections(user_id)}
     names = {"facebook": "Facebook", "instagram": "Instagram", "linkedin": "LinkedIn", "google_business": "Google Business Profile", "youtube": "YouTube"}
-    missing = [names.get(p, p) for p in req.platforms if p not in conns or conns[p].get("needs_reconnect")]
+    # A connection flagged "Reconnect" does not block scheduling: the post is kept and goes out once it is reconnected
+    # (or at once, if the flag was a false alarm). Only a platform that was never connected is refused.
+    missing = [names.get(p, p) for p in req.platforms if p not in conns]
     if missing:
-        raise HTTPException(status_code=409, detail=f"This customer has not connected (or needs to reconnect) {', '.join(missing)}, so a post cannot be scheduled there yet.")
+        raise HTTPException(status_code=409, detail=f"This customer has not connected {', '.join(missing)}, so a post cannot be scheduled there yet.")
 
     image_url = req.video_url if req.video_url else _resolve_social_image_url(user_id, req.poster_id, req.image_url)
     schedule_id = str(_uuid.uuid4())
@@ -574,7 +614,7 @@ async def admin_list_scheduled(user_id: str, admin_id: str = Depends(require_adm
         ScheduledPostSummary(
             schedule_id=i["schedule_id"], day_date=i.get("day_date", ""), post_number=i.get("post_number"), platforms=i.get("platforms", []),
             caption=i.get("caption", ""), image_url=i.get("image_url", ""), scheduled_time=i.get("scheduled_time", ""),
-            status=i.get("status", "pending"), results=i.get("results", []),
+            status=i.get("status", "pending"), results=i.get("results", []), video_url=i.get("video_url", ""), **_post_summary_fields(i),
         )
         for i in items
     ])
@@ -600,30 +640,16 @@ async def admin_cancel_scheduled(user_id: str, schedule_id: str, admin_id: str =
 @router.post(
     "/users/{user_id}/social-publish/scheduled/{schedule_id}/retry",
     response_model=ScheduledPostSummary,
-    summary="Retry a customer's failed or partially-failed post",
+    summary="Retry a customer's failed, partially-failed or waiting post now",
 )
 async def admin_retry_scheduled(user_id: str, schedule_id: str, admin_id: str = Depends(require_admin)):
-    from db import get_scheduled_post as _get_scheduled_post, update_scheduled_post_status as _update_scheduled_post_status
-    from services.social_publish.publish_service import publish_to_platforms as _publish_to_platforms
-
+    from db import get_scheduled_post as _get_scheduled_post
+    from routers.social_publish_router import retry_post
     post = _get_scheduled_post(schedule_id)
     if not post or post.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="No scheduled post found with that id for this customer")
-    if post.get("status") not in ("failed", "partial"):
-        raise HTTPException(status_code=409, detail=f"Only failed or partially-failed posts can be retried (this one is {post.get('status')!r}).")
-
-    results = _publish_to_platforms(user_id, post["platforms"], post["image_url"], post["caption"], cta_url=post.get("cta_url") or None,
-                                    video_url=post.get("video_url") or None, title=post.get("title") or None)
-    successes = sum(1 for r in results if r["success"])
-    overall_status = "posted" if successes == len(results) else ("partial" if successes > 0 else "failed")
-    _update_scheduled_post_status(schedule_id, overall_status, results=results)
-    logger.info(f"[admin] {admin_id} retried post {schedule_id} for user {user_id}: {overall_status} ({successes}/{len(results)} succeeded)")
-
-    return ScheduledPostSummary(
-        schedule_id=schedule_id, day_date=post.get("day_date", ""), post_number=post.get("post_number"), platforms=post.get("platforms", []),
-        caption=post.get("caption", ""), image_url=post.get("image_url", ""), scheduled_time=post.get("scheduled_time", ""),
-        status=overall_status, results=results,
-    )
+    logger.info(f"[admin] {admin_id} is retrying post {schedule_id} for user {user_id}")
+    return retry_post(post, user_id)
 
 
 # ── Canva poster auto-generation (template rotation + AI image, on behalf of

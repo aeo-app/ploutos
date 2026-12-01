@@ -34,6 +34,7 @@
 .status_pending { background: var(--c-warning-bg, #FFFBEB); color: var(--c-warning-text, #92400E); }
 .status_posted { background: var(--c-success-bg, #ECFDF5); color: var(--c-success); }
 .status_partial { background: var(--c-warning-bg, #FFFBEB); color: var(--c-warning-text, #92400E); }
+.status_needs_reconnect, .status_retrying { background: var(--c-warning-bg, #FFFBEB); color: var(--c-warning-text, #92400E); }
 .status_failed { background: var(--c-danger-bg, #FEF2F2); color: var(--c-danger); }
 .status_cancelled { background: var(--c-slate-100); color: var(--c-slate-500); }
 

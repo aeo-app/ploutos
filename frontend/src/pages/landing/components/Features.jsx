@@ -27,7 +27,7 @@ export default function Features() {
   return (
     <section id="features" className="sec">
       <div className="sec-in">
-        <SectionHead eyebrow="What you get" title="Everything you need to show up in AI answers."
+        <SectionHead eyebrow="What you get" title="AI Visibility Monitoring Features"
           lead="See where you stand, fix what’s holding you back, and get content made and posted. A full marketing team, without the hiring." />
         <div className="features">
           {FEATURES.map((f) => (

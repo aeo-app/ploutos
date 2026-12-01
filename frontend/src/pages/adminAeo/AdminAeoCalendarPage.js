@@ -99,7 +99,7 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
   // ── Publish now / Schedule, on the customer's connected channel ──
   const [pubBusy, setPubBusy] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const [when, setWhen] = useState(null);                  // datetime-local value while choosing a schedule time
+  const [when, setWhen] = useState(null);                  // { date, time } while choosing a schedule time
   const media = reel ? vid : img;
   const manual = reel && (ch.id === 'li' || ch.id === 'gbp');       // LinkedIn and Google Business do not take reels
   const conn = channelState(ch, connState).key;
@@ -114,11 +114,10 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
     caption, platforms: [ch.platform], cta_url: site ? `https://${site}` : undefined,
     day_date: isoDate(new Date()), post_number: 1, post_key: key,
   });
-  const defaultWhen = () => {
-    const d = new Date(Date.now() + 24 * 3600 * 1000); d.setHours(9, 0, 0, 0);
-    const z = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
-  };
+  const z2 = (n) => String(n).padStart(2, '0');
+  const dateVal = (d) => `${d.getFullYear()}-${z2(d.getMonth() + 1)}-${z2(d.getDate())}`;
+  /** The next date that falls on this post's planned weekday (today counts). The time of day is never preset. */
+  const plannedDate = () => { const d = new Date(); const want = DAYS.indexOf(dayName); if (want >= 0) d.setDate(d.getDate() + ((want + 1) % 7 - d.getDay() + 7) % 7); return dateVal(d); };
   const publishNow = async () => {
     setConfirm(false); setPubBusy('pub');
     try {
@@ -133,8 +132,8 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
     setPubBusy('');
   };
   const schedule = async () => {
-    const t = new Date(when);
-    if (isNaN(t) || t.getTime() <= Date.now() + 60 * 1000) { toast({ type: 'info', message: 'Choose a date and time in the future.' }); return; }
+    const t = new Date(`${when.date}T${when.time}`);
+    if (!when.date || !when.time || isNaN(t) || t.getTime() <= Date.now() + 60 * 1000) { toast({ type: 'info', message: 'Choose a date and a time in the future.' }); return; }
     setPubBusy('sched');
     try {
       const iso = t.toISOString();
@@ -145,12 +144,18 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
     } catch (e) { if (e?.code !== 'TokenExpired') toast({ type: 'error', message: e?.message || 'Could not schedule this post.' }); }
     setPubBusy('');
   };
+  /** Approve only: no time, nothing is posted. */
+  const approveOnly = () => { if (!st.sched_id) { toast({ type: 'info', message: 'Schedule this post first (choose the date and time), then approve it.' }); return; } onFlag(key, { ...st, approved: true }); toast({ type: 'success', message: 'Approved. It will not post until you choose a time with Schedule, or use Publish now.' }); };
+  const unapprove = async () => {
+    if (st.sched_id) { try { await adminApi.socialCancelScheduled(userId, st.sched_id); } catch (_) { /* already sent or cancelled */ } }
+    onFlag(key, { ...st, approved: false, sched_id: '', sched_at: '' });
+  };
   const cancelSchedule = async () => {
     setPubBusy('sched');
     try {
       if (st.sched_id) await adminApi.socialCancelScheduled(userId, st.sched_id);
       onFlag(key, { ...st, approved: false, sched_id: '', sched_at: '' });
-      toast({ type: 'success', message: 'The scheduled post was cancelled.' });
+      toast({ type: 'success', message: 'The schedule was cancelled and the post is no longer approved. Schedule it again to approve it.' });
     } catch (e) { if (e?.code !== 'TokenExpired') toast({ type: 'error', message: e?.message || 'Could not cancel it. It may already have been posted.' }); }
     setPubBusy('');
   };
@@ -168,19 +173,26 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
       ) : when !== null ? (
         <div className={s.actions}>
           <span className={s.note} style={{ fontWeight: 700 }}>Post to {ch.name} on</span>
-          <input type="datetime-local" className={s.input} style={{ width: 'auto' }} value={when} min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)} onChange={e => setWhen(e.target.value)} data-testid="admin-sched-when" aria-label="Date and time to post" />
-          <span className={s.note}>Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone})</span>
-          <button type="button" className={`${s.btn} ${s.sm} ${s.primary}`} disabled={!!pubBusy} data-testid="admin-sched-confirm" onClick={schedule}>{pubBusy === 'sched' ? 'Scheduling…' : 'Schedule post'}</button>
+          <input type="date" className={s.input} style={{ width: 'auto' }} value={when.date} min={dateVal(new Date())} onChange={e => setWhen(w => ({ ...w, date: e.target.value }))} data-testid="admin-sched-date" aria-label="Date to post" />
+          <span className={s.note} style={{ fontWeight: 700 }}>at</span>
+          <input type="time" className={s.input} style={{ width: 'auto' }} value={when.time} onChange={e => setWhen(w => ({ ...w, time: e.target.value }))} data-testid="admin-sched-when" aria-label="Time to post" />
+          <span className={s.note}>Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Choose the time: none is set for you.</span>
+          <button type="button" className={`${s.btn} ${s.sm} ${s.primary}`} disabled={!!pubBusy || !when.date || !when.time} data-testid="admin-sched-confirm" onClick={schedule}>{pubBusy === 'sched' ? 'Scheduling…' : 'Confirm schedule'}</button>
           <button type="button" className={`${s.btn} ${s.sm}`} onClick={() => setWhen(null)}>Cancel</button>
         </div>
       ) : (
         <div className={s.actions}>
+          <button type="button" className={`${s.btn} ${s.sm}`} data-testid="admin-approve" disabled={!!pubBusy || isPub || (!st.approved && !st.sched_id)}
+            title={st.approved ? 'Remove the approval (a scheduled time, if any, is cancelled)' : !st.sched_id ? 'Schedule this post first (choose the date and time), then approve it.' : 'Approve this scheduled post.'}
+            onClick={st.approved ? unapprove : approveOnly}>{st.approved ? 'Approved ✓' : !st.sched_id ? 'Schedule first to approve' : '✓ Approve'}</button>
           <button type="button" className={`${s.btn} ${s.sm} ${s.primary}`} data-testid="admin-pub" disabled={!!block || !!pubBusy} title={block || `Post this to the customer's ${ch.name} right now`} onClick={() => setConfirm(true)}>
             {pubBusy === 'pub' ? 'Publishing…' : isPub ? '↻ Publish again' : '🚀 Publish now'}</button>
-          {!manual && !isPub && <button type="button" className={`${s.btn} ${s.sm}`} data-testid="admin-sched" disabled={!!block || !!pubBusy} title={block || `Schedule this post to ${ch.name} for a date and time you choose`} onClick={() => setWhen(defaultWhen())}>
+          {!manual && !isPub && <button type="button" className={`${s.btn} ${s.sm}`} data-testid="admin-sched" disabled={!!block || !!pubBusy} title={block || `Schedule this post to ${ch.name} for a date and time you choose`} onClick={() => setWhen({ date: plannedDate(), time: '' })}>
             {st.sched_id ? '🗓 Reschedule' : '🗓 Schedule'}</button>}
         </div>
       )}
+      {!isPub && !st.sched_id && st.approved && <p className={s.note} data-testid="admin-sched-hint" style={{ margin: '8px 0 0', color: '#92400e', fontWeight: 600 }}>Approved, but no posting time is set. To post to the customer's account automatically, choose a time with “Schedule”. Until then it will not be posted. You can also use “Publish now”.</p>}
+      {!isPub && !st.sched_id && !st.approved && <p className={s.note} style={{ margin: '8px 0 0' }}>Schedule first (choose the date and time), then approve. It posts automatically at that time.</p>}
       {block && <p className={s.note} style={{ margin: '6px 0 0' }}>{block}</p>}
     </div>
   );
@@ -221,7 +233,7 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
       <div>
         <div className={s.head} style={{ marginBottom: 10 }}>
           <div className={s.actions}>
-            <b>Week {(post.week != null ? post.week : i) + 1}</b><span className={s.muted}>{reel ? `🎬 ${reelWord(ch)}` : '🖼 Poster'} · {dayName} · {ch.time}</span>
+            <b>Week {(post.week != null ? post.week : i) + 1}</b><span className={s.muted}>{reel ? `🎬 ${reelWord(ch)}` : '🖼 Poster'} · {dayName} · {isPub ? 'Published' : st.sched_at ? `🗓 ${fmtWhen(st.sched_at)}` : 'No time set'}</span>
             {approved ? <Badge variant="success">✓ Approved by customer</Badge> : <Badge variant="warning">Awaiting customer approval</Badge>}
             {st.team && <Badge variant="brand">{st.team === 'verified' ? 'Verified by team' : 'Updated by team'}</Badge>}
           </div>

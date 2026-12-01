@@ -68,9 +68,11 @@ async def lifespan(app: FastAPI):
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
     from services.social_publish.scheduler import process_due_scheduled_posts
 
-    def _run_due_posts_job():
+    async def _run_due_posts_job():
+        # Posting makes slow network calls; run it in a worker thread so the API stays responsive while it works.
+        import asyncio
         try:
-            count = process_due_scheduled_posts()
+            count = await asyncio.to_thread(process_due_scheduled_posts)
             if count:
                 logger.info(f"[scheduler] processed {count} due scheduled post(s)")
         except Exception as e:
@@ -78,7 +80,26 @@ async def lifespan(app: FastAPI):
 
     scheduler = AsyncIOScheduler()
     poll_seconds = int(os.getenv("SCHEDULED_POSTS_POLL_SECONDS", "60"))
-    scheduler.add_job(_run_due_posts_job, "interval", seconds=poll_seconds, id="process_due_scheduled_posts")
+    scheduler.add_job(_run_due_posts_job, "interval", seconds=poll_seconds, id="process_due_scheduled_posts", max_instances=1, coalesce=True)
+
+    # Keeps social connections healthy: refreshes tokens that are about to expire, and re-checks any connection that
+    # is flagged "Reconnect" or has recent failures — clearing flags that were false alarms. Only the platform itself
+    # saying a token is invalid can flag a connection. First run shortly after start-up, then periodically.
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from services.social_publish.connection_health import run_connection_maintenance
+
+    async def _run_connection_maintenance_job():
+        import asyncio
+        try:
+            await asyncio.to_thread(run_connection_maintenance)
+        except Exception as e:
+            logger.error(f"[connection-health] job run failed: {e}", exc_info=True)
+
+    scheduler.add_job(
+        _run_connection_maintenance_job, "interval", minutes=int(os.getenv("CONNECTION_MAINTENANCE_MINUTES", "180")),
+        id="social_connection_maintenance", max_instances=1, coalesce=True,
+        next_run_time=_dt.now(_tz.utc) + _td(seconds=60),
+    )
 
     # Automatic subscription renewal — see services/subscription_renewal_scheduler.py
     # for the full mechanism (Airwallex merchant-initiated charges against

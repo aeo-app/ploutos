@@ -90,6 +90,8 @@ export const socialPublishApi = {
   status: () => req("GET", "/social-publish/status"),
   /** @param {'meta'|'linkedin'|'google_business'|'youtube'} platform - "meta" covers both Facebook + Instagram in one OAuth flow */
   connect: (platform) => (getActAs() ? adminAeoApi.socialConnect(getActAs(), platform) : req("GET", `/social-publish/${platform}/connect`)),
+  /** Asks the platform whether the saved connection still works (clears a "Reconnect" that was a false alarm). */
+  recheck: (platform) => (getActAs() ? adminAeoApi.socialRecheck(getActAs(), platform) : req("POST", `/social-publish/${platform}/recheck`)),
   disconnect: (platform) => (getActAs() ? adminAeoApi.socialDisconnect(getActAs(), platform) : req("POST", `/social-publish/${platform}/disconnect`)),
   /** @param {File} file - a browser File object, e.g. from an <input type="file"> */
   uploadMedia: async (file) => uploadReq("/social-publish/uploads", await shrunk(file)),

@@ -123,7 +123,7 @@ async function main() {
     )
   );
   writeRouteHtml('/', injectIntoTemplate(template, landingHtml, {
-    title: 'AEO-APP.ai — Track and improve your AI search visibility',
+    title: 'Track Your AI Search Visibility & Improve It',
     description: 'Track your brand across ChatGPT, Gemini, Claude and Google AI Overviews, then ship the content and technical fixes that move you into the answer.',
   }));
 
@@ -156,7 +156,7 @@ async function main() {
     React.createElement(PublicBlogIndexPage, { initialPosts: posts })
   );
   writeRouteHtml('/blog', injectIntoTemplate(template, blogIndexHtml, {
-    title: 'Blog — AEO-APP.ai',
+    title: 'Blog - Blog Posts on AI Search Insights & Trends',
     description: 'Articles and updates from the AEO-APP.ai team on AI search visibility, answer-engine optimization, and content strategy.',
   }));
 

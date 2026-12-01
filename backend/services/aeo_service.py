@@ -1007,6 +1007,8 @@ def generate_aeo_social(
         channels: dict[str, list[AeoSocialPost]] = {c: [] for c in CHANNELS}
         for c, w, f in done:
             channels[c] += f.result()
+    # The calendar plans the DAY each item belongs to (so the month reads as a calendar). It never plans a TIME of day:
+    # a time is chosen by the person when they use Schedule post, and nothing is posted automatically without one.
     for lst in channels.values():
         for post in lst:
             post.day = days[post.core % cpw] if post.core is not None else None

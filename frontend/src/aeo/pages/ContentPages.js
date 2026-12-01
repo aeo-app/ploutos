@@ -503,13 +503,13 @@ function CalendarBlock({ t }) {
   const [conn, setConn] = useState({});
   const [showLink, setShowLink] = useState(false);
   const [confirmPub, setConfirmPub] = useState(null);
-  const [sched, setSched] = useState(null);       // admin: { k, value } while choosing when to schedule a post
+  const [sched, setSched] = useState(null);       // { k, date, time, picks } while choosing when (and where) to schedule a post
   const brandRef = useRef(null);
   const acting = isActingAs();   // an admin viewing a customer: the customer connects their own channels; the admin can publish and schedule for them
   // Whoever is signed in posts to the accounts shown here: the customer's own, or (admin) the customer's connected accounts.
   const pubApi = acting
     ? { publish: (b) => adminApi.socialPublish(getActAs(), b), schedule: (b) => adminApi.socialSchedule(getActAs(), b), cancel: (id) => adminApi.socialCancelScheduled(getActAs(), id) }
-    : socialPublishApi;
+    : { publish: (b) => socialPublishApi.publish(b), schedule: (b) => socialPublishApi.schedule(b), cancel: (id) => socialPublishApi.cancelScheduled(id) };
   const progress = useConnectProgress();
   // The customer's connections, re-read when the admin returns to this tab (the customer may have connected meanwhile).
   useEffect(() => {
@@ -604,14 +604,17 @@ function CalendarBlock({ t }) {
     const n = g.items.length, pub = g.items.filter(p => p.st.published), ap = g.items.filter(p => p.st.approved);
     if (pub.length === n) return { k: 'published', label: 'Published', color: '#047857', bg: '#ecfdf5', bd: '#34d399' };
     if (pub.length) return { k: 'partial', label: `Published on ${pub.length} of ${n}`, color: '#047857', bg: '#f0fdf4', bd: '#86efac' };
-    if (ap.length === n) return { k: 'scheduled', label: 'Scheduled', color: '#1d4ed8', bg: '#eff6ff', bd: '#93c5fd' };
+    if (g.items.some(p => p.st.needs_reconnect && !p.st.published)) return { k: 'waiting', label: 'Waiting for reconnect', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
+    const sc = g.items.filter(p => p.st.sched_at && p.st.sched_id);
+    if (sc.length) return { k: 'scheduled', label: sc.length === n ? 'Scheduled' : `Scheduled on ${sc.length} of ${n}`, color: '#1d4ed8', bg: '#eff6ff', bd: '#93c5fd' };
+    if (ap.length === n) return { k: 'approved', label: 'Approved · set a time', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
     if (ap.length) return { k: 'approving', label: `Approved ${ap.length} of ${n}`, color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
     return { k: 'draft', label: 'Needs approval', color: '#475569', bg: '#fff', bd: '#cbd5e1' };
   };
   const firstPub = (g) => g.items.filter(p => p.st.published && p.st.pub_at).map(p => p.st.pub_at).sort()[0];
   const dayCell = (iso) => fmtDate(new Date(iso), { day: 'numeric', month: 'short' });
   const countBy = (keys) => groups.filter(g => keys.includes(statusOf(g).k)).length;
-  const nPublished = countBy(['published', 'partial']), nScheduled = countBy(['scheduled', 'approving']), nDraft = countBy(['draft']);
+  const nPublished = countBy(['published', 'partial']), nScheduled = countBy(['scheduled', 'waiting']), nApproved = countBy(['approved', 'approving']), nDraft = countBy(['draft']);
   const defaultGroup = (cycle === currentCycle ? groups.find(g => g.offset >= todayOffset) : null) || groups[0];
   const selGroup = groups.find(g => g.key === selKey) || defaultGroup;
   const selItem = selGroup ? (selGroup.items.find(p => p.c.id === channel) || selGroup.items[0]) : null;
@@ -648,7 +651,7 @@ function CalendarBlock({ t }) {
     setWorking(w => ({ ...w, [p.k]: 'pub' }));
     try {
       // Publishing now replaces a schedule made earlier, so the same post is never sent twice.
-      if (acting && p.st.sched_id) { try { await pubApi.cancel(p.st.sched_id); } catch (_) { /* already sent or cancelled */ } }
+      if (p.st.sched_id) { try { await pubApi.cancel(p.st.sched_id); } catch (_) { /* already sent or cancelled */ } }
       const res = await pubApi.publish({
         ...(p.reel ? { video_url: p.st.vid, title: (p.post.title || '').slice(0, 100) || undefined } : { image_url: p.st.img }),
         caption: postCaption(p).slice(0, 3000), platforms: [p.c.platform],
@@ -672,54 +675,43 @@ function CalendarBlock({ t }) {
       if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not publish. Please try again.' });
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
   };
-  /** Admin: queue a post for a time the admin picks. The scheduler publishes it to the customer's connected channel then. */
-  const defaultWhen = (p) => {
-    const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(p.c.time || '');
-    const d = new Date(p.d); d.setHours(m ? (Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0) : 9, m ? Number(m[2]) : 0, 0, 0);
-    if (d.getTime() < Date.now() + 10 * 60 * 1000) { d.setTime(Date.now() + 60 * 60 * 1000); d.setMinutes(0, 0, 0); }
-    const z = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
-  };
-  /** The date and time the calendar planned for this post (its day and the channel's posting time), in local time. */
-  const plannedAt = (p) => {
-    const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(p.c.time || '');
-    const d = new Date(p.d); d.setHours(m ? (Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0) : 9, m ? Number(m[2]) : 0, 0, 0);
-    return d;
-  };
-  const localValue = (d) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
-  /** Approving a post sends it out by itself at the time the calendar planned (straight away if that time has passed).
-   *  For an admin in Customer view this runs on the customer's connected channels, saved on the customer. */
-  const approvePost = async (p) => {
+  /** Approve only marks the content as approved. It never picks a time and never posts: a post goes out automatically only after
+   *  "Schedule post" (a date and time chosen by the person), or immediately with "Publish now". */
+  const approvePost = (p) => {
+    if (!p.st.sched_id && !p.st.published) { toast({ type: 'info', message: 'Schedule this post first (choose the date and time), then approve it.' }); return; }
     setPostState(p.k, { approved: true });
-    if (!acting || p.st.published || p.st.sched_id || manualOnly(p)) return;
-    const cs = channelState(p.c, conn[p.c.platform], false);
-    if (!hasMedia(p) || cs.key !== 'on') {
-      toast({ type: 'info', message: !hasMedia(p) ? `Approved. Add ${p.reel ? 'the video' : 'an image'} and it can be posted to ${p.c.name}.` : `Approved. ${p.c.name} is not connected for this customer yet, so it will not post until it is.` });
-      return;
-    }
-    const when = plannedAt(p);
-    if (when.getTime() > Date.now() + 2 * 60 * 1000) await schedulePost(p, localValue(when));
-    else await publishNow(p);
   };
-  const schedulePost = async (p, value) => {
-    const when = new Date(value);
-    if (isNaN(when) || when.getTime() <= Date.now() + 60 * 1000) { toast({ type: 'info', message: 'Choose a date and time in the future.' }); return; }
-    const cs = channelState(p.c, conn[p.c.platform], !!progress[p.c.platform]);
-    if (cs.key !== 'on') { toast({ type: 'info', message: `This customer has not connected ${p.c.name} yet, so it cannot be scheduled.` }); return; }
+  const dateValue = (d) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+  /** Schedule: the time of day (and the date, which starts at the day the calendar planned) is chosen by the person. One scheduled post per platform picked. */
+  const schedulePost = async (p, date, time, picks) => {
+    const when = new Date(`${date}T${time}`);
+    if (!date || !time || isNaN(when) || when.getTime() <= Date.now() + 60 * 1000) { toast({ type: 'info', message: 'Choose a date and a time in the future.' }); return; }
+    const group = (groups.find(g => g.items.some(x => x.k === p.k)) || { items: [p] }).items;
+    const chosen = group.filter(x => (picks && picks.length ? picks : [p.k]).includes(x.k) && !x.st.published);
+    if (!chosen.length) { toast({ type: 'info', message: 'Pick at least one connected platform to post to.' }); return; }
+    const bad = chosen.find(x => channelState(x.c, conn[x.c.platform], !!progress[x.c.platform]).key !== 'on');
+    if (bad) { toast({ type: 'info', message: `${acting ? 'This customer has' : 'You have'} not connected ${bad.c.name} yet, so it cannot be scheduled there.` }); return; }
+    const noMedia = chosen.find(x => !hasMedia(x));
+    if (noMedia) { toast({ type: 'info', message: `${noMedia.reel ? `Create or upload the ${reelWord(noMedia.c)}` : 'Add an image'} for ${noMedia.c.name} first.` }); return; }
     setWorking(w => ({ ...w, [p.k]: 'sched' }));
+    const iso = when.toISOString();
+    let done = 0;
     try {
-      const iso = when.toISOString();
-      const res = await pubApi.schedule({
-        ...(p.reel ? { video_url: p.st.vid, title: (p.post.title || '').slice(0, 100) || undefined } : { image_url: p.st.img }),
-        caption: postCaption(p).slice(0, 3000), platforms: [p.c.platform], scheduled_time: iso,
-        cta_url: hostOf(state.request.url) ? `https://${hostOf(state.request.url)}` : undefined,
-        day_date: isoDate(p.d), post_number: 1, post_key: p.k,
-      });
-      setPostState(p.k, { approved: true, sched_at: res?.scheduled_time || iso, sched_id: res?.schedule_id || '' });
+      for (const x of chosen) {
+        const res = await pubApi.schedule({
+          ...(x.reel ? { video_url: x.st.vid, title: (x.post.title || '').slice(0, 100) || undefined } : { image_url: x.st.img }),
+          caption: postCaption(x).slice(0, 3000), platforms: [x.c.platform], scheduled_time: iso,
+          cta_url: hostOf(state.request.url) ? `https://${hostOf(state.request.url)}` : undefined,
+          day_date: isoDate(x.d), post_number: 1, post_key: x.k,
+        });
+        if (x.st.sched_id && x.st.sched_id !== res?.schedule_id) { try { await pubApi.cancel(x.st.sched_id); } catch (_) { /* already sent or cancelled */ } }
+        setPostState(x.k, { approved: true, sched_at: res?.scheduled_time || iso, sched_id: res?.schedule_id || '' });
+        done += 1;
+      }
       setSched(null);
-      toast({ type: 'success', message: `Scheduled for ${p.c.name} on ${fmtWhen(res?.scheduled_time || iso)}.` });
+      toast({ type: 'success', message: `Scheduled for ${chosen.map(x => x.c.name).join(', ')} on ${fmtWhen(iso)}. It will post automatically.` });
     } catch (e) {
-      if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not schedule this post. Please try again.' });
+      if (e.code !== 'TokenExpired') toast({ type: 'error', message: `${done ? `Scheduled ${done} of ${chosen.length}. ` : ''}${e.message || 'Could not schedule this post. Please try again.'}` });
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
   };
   const cancelSchedule = async (p) => {
@@ -727,7 +719,7 @@ function CalendarBlock({ t }) {
     try {
       if (p.st.sched_id) await pubApi.cancel(p.st.sched_id);
       setPostState(p.k, { approved: false, sched_at: '', sched_id: '' });
-      toast({ type: 'success', message: 'The scheduled post was cancelled.' });
+      toast({ type: 'success', message: 'The schedule was cancelled and the post is no longer approved. Schedule it again to approve it.' });
     } catch (e) {
       if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not cancel it. It may already have been posted.' });
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
@@ -852,11 +844,18 @@ function CalendarBlock({ t }) {
           <div className="ae-col"><span className="ae-eyebrow p">Social media calendar</span><h2 className="lg">{fmtDate(start, { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, MONTH_DAYS - 1), { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div>
           {monthNav}
         </div>
+        {groups.some(g => g.items.some(p => p.st.needs_reconnect && !p.st.published)) && (
+          <div className="ae-note" role="status" style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: 8, padding: '8px 12px', margin: '0 0 8px' }}>
+            {groups.flatMap(g => g.items).find(p => p.st.needs_reconnect && !p.st.published)?.st.conn_warning || 'A connection needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.'}
+          </div>
+        )}
         <div className="ae-calstats">
           <span className="ae-stat"><i style={{ background: '#34d399' }} /><b>{nPublished}</b> published</span>
           <span className="ae-stat"><i style={{ background: '#60a5fa' }} /><b>{nScheduled}</b> scheduled</span>
+          <span className="ae-stat"><i style={{ background: '#fcd34d' }} /><b>{nApproved}</b> approved, no time set</span>
           <span className="ae-stat"><i style={{ background: '#cbd5e1' }} /><b>{nDraft}</b> need approval</span>
           <span className="ae-note" style={{ marginLeft: 'auto' }}>{groups.length} posts this month · each goes to every platform that carries it</span>
+          <span className="ae-note" data-testid="schedule-note" style={{ flexBasis: '100%', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: 8, padding: '8px 12px' }}><b>Schedule first, then approve.</b> A post can only be approved after you choose its date and time with <b>Schedule</b>, and it then posts automatically at that time. Or use <b>Publish now</b> to post straight away.</span>
         </div>
         <CompanyPhotos compact />
         <div data-testid="poster-action" style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '12px 0' }}>
@@ -913,7 +912,7 @@ function CalendarBlock({ t }) {
                     title={g.items.map(p => `${p.c.name}: ${p.st.published ? `published ${fmtWhen(p.st.pub_at)}` : p.st.approved ? 'approved' : 'needs approval'}`).join('\n')}>
                     <span className="ae-tile-kind">{g.reel ? '🎬 Reel' : '🖼 Poster'}</span>
                     <span className="ae-tile-title">{g.title}</span>
-                    <span className="ae-tile-st" style={{ color: sx.color }}>{fp ? `● Published ${dayCell(fp)}` : sx.label}</span>
+                    <span className="ae-tile-st" style={{ color: sx.color }}>{fp ? `● Published ${dayCell(fp)}` : sx.k === 'scheduled' ? `🗓 ${fmtWhen(g.items.filter(p => p.st.sched_at && !p.st.published).map(p => p.st.sched_at).sort()[0])}` : sx.label}</span>
                     <span className="ae-dots">{g.items.map(p => (
                       <span key={p.k} className="ae-dot" style={p.st.published ? { background: '#059669', color: '#fff' } : p.st.approved ? { background: p.c.fg, color: '#fff' } : { background: p.c.bg, color: p.c.fg }}>{p.st.published ? '✓' : p.c.abbr}</span>))}</span>
                   </button>
@@ -924,7 +923,8 @@ function CalendarBlock({ t }) {
         </div>
         <div className="ae-legend2">
           <span><i style={{ background: '#fff', border: '1.5px solid #cbd5e1' }} />Needs approval</span>
-          <span><i style={{ background: '#eff6ff', border: '1.5px solid #93c5fd' }} />Scheduled (approved)</span>
+          <span><i style={{ background: '#eff6ff', border: '1.5px solid #93c5fd' }} />Scheduled: posts automatically at the time you set</span>
+          <span><i style={{ background: '#fffbeb', border: '1.5px solid #fcd34d' }} />Approved, no time set: will not post until you schedule it</span>
           <span><i style={{ background: '#ecfdf5', border: '1.5px solid #34d399' }} />Published, with the date</span>
           <span>Round badges show the platforms. A ✓ means it is published there.</span>
         </div>
@@ -940,7 +940,7 @@ function CalendarBlock({ t }) {
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className="ae-pill" style={{ background: statusOf(selGroup).bg, color: statusOf(selGroup).color, border: `1px solid ${statusOf(selGroup).bd}`, fontWeight: 800 }}>{firstPub(selGroup) ? `● Published ${dayCell(firstPub(selGroup))}` : statusOf(selGroup).label}</span>
-            <button className="ae-btn good sm" onClick={() => setPostStates(Object.fromEntries(selGroup.items.map(p => [p.k, { approved: true }])))}>Approve on all platforms</button>
+            <button className="ae-btn good sm" disabled={!selGroup.items.every(p => p.st.published || p.st.sched_id)} title={selGroup.items.every(p => p.st.published || p.st.sched_id) ? undefined : 'Schedule each platform first, then approve.'} onClick={() => setPostStates(Object.fromEntries(selGroup.items.map(p => [p.k, { approved: true }])))}>Approve on all platforms</button>
           </div>
         </div>
         <div className="ae-plats">
@@ -952,7 +952,7 @@ function CalendarBlock({ t }) {
                 <span className="ae-col" style={{ alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
                   <b style={{ fontSize: 13 }}>{p.c.name}</b>
                   <span style={{ fontSize: 11.5, fontWeight: 700, color: p.st.published ? '#047857' : p.st.approved ? '#1d4ed8' : '#64748b' }}>
-                    {p.st.published ? `● Published ${fmtWhen(p.st.pub_at)}` : p.st.approved ? `Scheduled · ${p.st.sched_at ? fmtWhen(p.st.sched_at) : p.c.time}` : 'Needs approval'}</span>
+                    {p.st.published ? `● Published ${fmtWhen(p.st.pub_at)}` : p.st.sched_at ? `🗓 ${fmtWhen(p.st.sched_at)}` : p.st.approved ? 'Approved · set a time' : 'Needs approval'}</span>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: cs.color }}>{cs.label}</span>
                 </span>
               </button>
@@ -979,7 +979,7 @@ function CalendarBlock({ t }) {
           const lateDay = isPub && p.st.pub_at && dayDiff(new Date(p.st.pub_at), p.d) !== 0;
           return (
             <div key={p.k} id={`post-${p.k}`} className={`ae-post ${ap ? 'ok' : ''}`}>
-              <div className="ae-post-bar"><span style={{ color: '#4a4966' }}>{p.reel ? `🎬 ${reelWord(p.c)}` : '🖼 Poster'} · {fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })} · {p.c.time}</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{p.st.team && <span className="ae-pill" style={{ fontSize: 11, background: '#e0f2fe', color: '#075985' }}>{p.st.team === 'verified' ? 'Verified by our team' : 'Updated by our team'}</span>}<span style={{ color: isPub ? '#047857' : ap ? '#047857' : '#b45309' }}>{isPub ? '● Posted' : ap ? 'Approved' : 'Awaiting your approval'}</span></span></div>
+              <div className="ae-post-bar"><span style={{ color: '#4a4966' }}>{p.reel ? `🎬 ${reelWord(p.c)}` : '🖼 Poster'} · {fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })} · {p.st.sched_at && !isPub ? `🗓 ${fmtWhen(p.st.sched_at)}` : isPub ? 'Published' : 'No time set'}</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{p.st.team && <span className="ae-pill" style={{ fontSize: 11, background: '#e0f2fe', color: '#075985' }}>{p.st.team === 'verified' ? 'Verified by our team' : 'Updated by our team'}</span>}<span style={{ color: isPub ? '#047857' : ap ? '#047857' : '#b45309' }}>{isPub ? '● Posted' : ap ? 'Approved' : 'Awaiting your approval'}</span></span></div>
               <PostPreview ch={p.c} post={p.post} reel={p.reel} short={fmtDate(p.d, { day: 'numeric', month: 'short' })} brand={brand} handle={handle} img={p.st.img} vid={p.st.vid} vthumb={p.st.vthumb} v={p.st.v || 0} i={p.i}
                 showVisual={!!openVis[p.k]} onToggleVisual={() => setOpenVis(o => ({ ...o, [p.k]: !o[p.k] }))}
                 visualSlot={<VisualBrief post={p.post} fallback={visualOf(p.post, brand)} hasImg={hasMedia(p)} working={w} video={p.reel} word={reelWord(p.c)}
@@ -988,15 +988,25 @@ function CalendarBlock({ t }) {
               {sameCore(p).length > 0 && <div className="ae-note" style={{ padding: '8px 16px', borderTop: '1px solid var(--ae-line2)' }}>Same content on {sameCore(p).map(q => q.c.name).join(', ')}. Only the caption, hashtags and format change for each platform.</div>}
               {isPub && <div style={{ padding: '8px 16px', background: '#ecfdf5', borderTop: '1px solid #a7f3d0', color: '#065f46', fontSize: 13, fontWeight: 700 }}>
                 ● Published on {fmtWhen(p.st.pub_at)}{lateDay ? ` (it was planned for ${fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })})` : ''}</div>}
-              {acting && !isPub && p.st.sched_id && p.st.sched_at && <div data-testid="sched-banner" style={{ padding: '8px 16px', background: '#eff6ff', borderTop: '1px solid #bfdbfe', color: '#1e40af', fontSize: 13, fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              {!isPub && p.st.sched_id && p.st.sched_at && <div data-testid="sched-banner" style={{ padding: '8px 16px', background: '#eff6ff', borderTop: '1px solid #bfdbfe', color: '#1e40af', fontSize: 13, fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 🗓 Scheduled for {p.c.name} on {fmtWhen(p.st.sched_at)}. It will be posted automatically.
                 <button className="ae-linkbtn" disabled={!!w} onClick={() => cancelSchedule(p)}>Cancel schedule</button></div>}
-              {acting && sched && sched.k === p.k && <div data-testid="sched-form" style={{ padding: '12px 16px', background: '#f8fafc', borderTop: '1px solid var(--ae-line2)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>Post to {p.c.name} on</span>
-                <input type="datetime-local" className="ae-input" style={{ width: 'auto' }} value={sched.value} min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)} onChange={e => setSched({ k: p.k, value: e.target.value })} data-testid="sched-when" aria-label="Date and time to post" />
-                <span className="ae-note" style={{ fontSize: 12 }}>Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone})</span>
-                <button className="ae-btn sm" style={{ fontWeight: 800, background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' }} disabled={!!w} onClick={() => schedulePost(p, sched.value)} data-testid="sched-confirm">Schedule post</button>
+              {sched && sched.k === p.k && <div data-testid="sched-form" style={{ padding: '12px 16px', background: '#f8fafc', borderTop: '1px solid var(--ae-line2)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>Post to</span>
+                {(selGroup ? selGroup.items : [p]).filter(x => !x.st.published && !manualOnly(x)).map(x => {
+                  const on = channelState(x.c, conn[x.c.platform], false).key === 'on' && hasMedia(x);
+                  return <label key={x.k} style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 13, opacity: on ? 1 : .5 }} title={on ? '' : `${x.c.name} is not connected, or has no ${x.reel ? 'video' : 'image'} yet`}>
+                    <input type="checkbox" disabled={!on} checked={on && (sched.picks || []).includes(x.k)} onChange={e => setSched(sc => ({ ...sc, picks: e.target.checked ? [...(sc.picks || []), x.k] : (sc.picks || []).filter(k => k !== x.k) }))} /> {x.c.name}</label>;
+                })}
+                <span style={{ fontSize: 13, fontWeight: 700 }}>on</span>
+                <input type="date" className="ae-input" style={{ width: 'auto' }} value={sched.date} min={dateValue(new Date())} onChange={e => setSched(sc => ({ ...sc, date: e.target.value }))} data-testid="sched-date" aria-label="Date to post" />
+                <span style={{ fontSize: 13, fontWeight: 700 }}>at</span>
+                <input type="time" className="ae-input" style={{ width: 'auto' }} value={sched.time} onChange={e => setSched(sc => ({ ...sc, time: e.target.value }))} data-testid="sched-when" aria-label="Time to post" />
+                <span className="ae-note" style={{ fontSize: 12 }}>Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Choose the time: none is set for you.</span>
+                <button className="ae-btn sm" style={{ fontWeight: 800, background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' }} disabled={!!w || !sched.date || !sched.time || !(sched.picks || []).length} onClick={() => schedulePost(p, sched.date, sched.time, sched.picks)} data-testid="sched-confirm">Confirm schedule</button>
                 <button className="ae-btn sm" onClick={() => setSched(null)}>Cancel</button></div>}
+              {!isPub && ap && !p.st.sched_at && <div data-testid="sched-hint" style={{ padding: '8px 16px', background: '#fffbeb', borderTop: '1px solid #fcd34d', color: '#92400e', fontSize: 13, fontWeight: 600 }}>
+                Approved, but no posting time is set (an older approval). {acting ? 'To have it posted to the customer\'s account automatically, choose a time with “Schedule”.' : 'To have it posted to your account automatically, choose a time with “Schedule”.'} Until then it will not be posted. You can also use “Publish now”.</div>}
               {editing[p.k] && <PostEditForm ch={p.c} post={p.post} reel={p.reel} saving={!!savingPost[p.k]}
                 onCancel={() => setEditing(m => ({ ...m, [p.k]: false }))}
                 onSave={async (d) => { if (await savePost(p, d)) setEditing(m => ({ ...m, [p.k]: false })); }} />}
@@ -1027,14 +1037,14 @@ function CalendarBlock({ t }) {
                     : manualOnly(p)
                       ? <button className="ae-btn sm" style={{ fontWeight: 800 }} disabled={!!w || !p.st.vid} title={`${p.c.name} does not accept reels from other apps. Download the reel, post it there, then mark it as posted here.`} onClick={() => markPosted(p)}>{isPub ? '↻ Posted again today' : '✓ I posted this myself'}</button>
                       : <>
-                        {acting && !isPub && !manualOnly(p) && <button className="ae-btn sm" style={{ fontWeight: 800 }} data-testid="sched-open"
-                          disabled={!!w || !hasMedia(p) || channelState(p.c, conn[p.c.platform], false).key !== 'on'}
-                          title={!hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.') : channelState(p.c, conn[p.c.platform], false).key !== 'on' ? `This customer has not connected ${p.c.name}.` : `Schedule this post to ${p.c.name} for a date and time you choose`}
-                          onClick={() => setSched({ k: p.k, value: defaultWhen(p) })}>{w === 'sched' ? 'Working…' : p.st.sched_id ? '🗓 Reschedule' : '🗓 Schedule'}</button>}
+                        {!isPub && !manualOnly(p) && <button className="ae-btn sm" style={{ fontWeight: 800 }} data-testid="sched-open"
+                          disabled={!!w || !hasMedia(p) || (!acting && !!data.limited) || channelState(p.c, conn[p.c.platform], false).key !== 'on'}
+                          title={!hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.') : channelState(p.c, conn[p.c.platform], false).key !== 'on' ? (!acting && data.limited) ? 'Scheduling is available on paid plans.' : `${acting ? 'This customer has' : 'You have'} not connected ${p.c.name}.` : `Schedule this post for a time you choose`}
+                          onClick={() => setSched({ k: p.k, date: dateValue(p.d.getTime() < Date.now() ? new Date() : p.d), time: '', picks: [p.k] })}>{w === 'sched' ? 'Working…' : p.st.sched_id ? '🗓 Reschedule' : '🗓 Schedule'}</button>}
                         <button className="ae-btn sm" style={{ fontWeight: 800 }} data-testid="publish-now" disabled={!!w || !hasMedia(p) || (!acting && !!data.limited) || (acting && channelState(p.c, conn[p.c.platform], false).key !== 'on')}
                           title={(!acting && data.limited) ? 'Publishing is available on paid plans.' : !hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.') : (acting && channelState(p.c, conn[p.c.platform], false).key !== 'on') ? `This customer has not connected ${p.c.name}.` : `Post this to ${p.c.name} right now`}
                           onClick={() => setConfirmPub(p.k)}>{w === 'pub' ? 'Publishing…' : isPub ? '↻ Publish again' : '🚀 Publish now'}</button></>}
-                  <button className="ae-btn good" style={{ fontWeight: 800, padding: '8px 16px', background: ap ? '#ecfdf5' : '#10b981', color: ap ? '#047857' : '#fff' }} onClick={() => { if (!ap) approvePost(p); else { setPostState(p.k, { approved: false }); if (acting && p.st.sched_id) cancelSchedule(p); } }}>{ap ? 'Approved ✓' : 'Approve'}</button>
+                  <button className="ae-btn good" disabled={!ap && !p.st.sched_id && !isPub} title={!ap && !p.st.sched_id && !isPub ? 'Schedule this post first (choose the date and time), then approve it.' : undefined} data-testid="approve" style={{ fontWeight: 800, padding: '8px 16px', background: ap ? '#ecfdf5' : '#10b981', color: ap ? '#047857' : '#fff', opacity: !ap && !p.st.sched_id && !isPub ? .5 : 1 }} onClick={() => { if (!ap) approvePost(p); else { setPostState(p.k, { approved: false }); if (p.st.sched_id) cancelSchedule(p); } }}>{ap ? 'Approved ✓' : (!p.st.sched_id && !isPub) ? 'Schedule first to approve' : 'Approve'}</button>
                 </span>
               </div>
               {acting && !manualOnly(p) && !isPub && (() => {

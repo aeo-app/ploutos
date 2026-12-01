@@ -11,16 +11,17 @@ export const engineShort = (analysis) => (isLegacy(analysis) ? LEGACY_SHORT : EN
 export const INTENT = { Commercial: ['#eef0ff', '#3730a3'], Informational: ['#e0f2fe', '#075985'], Transactional: ['#fff1e6', '#9a3412'] };
 
 export const CHANNELS = [
-  { id: 'fb',  name: 'Facebook',        abbr: 'f',  bg: '#e0ecff', fg: '#1d4ed8', day: 0, aspect: '1.91', time: '9:00 AM',  platform: 'facebook' },
-  { id: 'ig',  name: 'Instagram',       abbr: 'IG', bg: '#fce7f3', fg: '#9d174d', day: 2, aspect: '1',    time: '12:30 PM', platform: 'instagram' },
-  { id: 'li',  name: 'LinkedIn',        abbr: 'in', bg: '#dbeafe', fg: '#1e3a8a', day: 1, aspect: '1.91', time: '8:30 AM',  platform: 'linkedin' },
-  { id: 'yt',  name: 'YouTube',         abbr: 'YT', bg: '#fee2e2', fg: '#991b1b', day: 3, aspect: '1.778', time: '7:00 PM', platform: 'youtube' },
-  { id: 'gbp', name: 'Google Business', abbr: 'G',  bg: '#fef3c7', fg: '#92400e', day: 4, aspect: '1.333', time: '10:00 AM', platform: 'google_business' },
+  { id: 'fb',  name: 'Facebook',        abbr: 'f',  bg: '#e0ecff', fg: '#1d4ed8', day: 0, aspect: '1.91', platform: 'facebook' },
+  { id: 'ig',  name: 'Instagram',       abbr: 'IG', bg: '#fce7f3', fg: '#9d174d', day: 2, aspect: '1', platform: 'instagram' },
+  { id: 'li',  name: 'LinkedIn',        abbr: 'in', bg: '#dbeafe', fg: '#1e3a8a', day: 1, aspect: '1.91', platform: 'linkedin' },
+  { id: 'yt',  name: 'YouTube',         abbr: 'YT', bg: '#fee2e2', fg: '#991b1b', day: 3, aspect: '1.778', platform: 'youtube' },
+  { id: 'gbp', name: 'Google Business', abbr: 'G',  bg: '#fef3c7', fg: '#92400e', day: 4, aspect: '1.333', platform: 'google_business' },
 ];
 /** Connection state of one channel for the customer. A connection that did not complete shows as "in progress", never as an error. */
 export const channelState = (c, st, inProgress) => {
+  if (st?.connected && !st?.needs_reconnect && st?.state === 'warning') return { key: 'on', label: '● Connected · check soon', color: '#b45309', note: st.warning };
   if (st?.connected && !st?.needs_reconnect) return { key: 'on', label: '● Connected', color: '#059669' };
-  if (st?.needs_reconnect) return { key: 'reconnect', label: '● Reconnect needed', color: '#b45309' };
+  if (st?.needs_reconnect) return { key: 'reconnect', label: '● Reconnect needed', color: '#b45309', note: st.warning };
   if (inProgress) return { key: 'progress', label: '◐ In progress', color: '#4f46e5' };
   return { key: 'off', label: '○ Not connected', color: '#64748b' };
 };

@@ -89,7 +89,7 @@ export default function WhoWeHelp({ onGetStarted }) {
         <div className="wwh-wrap">
           <div className="wwh-hero-copy">
             <p className="wwh-kicker">Who we help</p>
-            <h1>We help <span className="accent">startups and SMEs</span> get recommended by AI.</h1>
+            <h1>Who Can Benefit from AI Search Visibility?</h1>
             <p className="wwh-lede">When customers ask ChatGPT, Gemini or Google’s AI for a business like yours, we make sure your name comes up. We create the content that gets you there and publish it for you every week.</p>
             <AuditForm onGetStarted={onGetStarted} />
             <p className="wwh-hero-note">

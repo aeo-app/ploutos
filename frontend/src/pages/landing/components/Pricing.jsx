@@ -111,7 +111,7 @@ export default function Pricing({ onStartTrial, initialPlans }) {
       <div className="sec-in">
         <div className="sec-head center">
           <span className="eyebrow">Pricing</span>
-          <h2>Pricing built around how often you publish.</h2>
+          <h2>Pricing Plans &amp; Features</h2>
         </div>
 
         {!plans && <p className="price-loading">Loading plans…</p>}

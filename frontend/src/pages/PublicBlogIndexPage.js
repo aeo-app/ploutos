@@ -26,7 +26,7 @@ export function PublicBlogIndexPage({ initialPosts }) {
   // Same defense-in-depth reasoning as PublicBlogPostPage.js — a normal
   // deployed page load already has these baked in by the prerender step.
   useEffect(() => {
-    document.title = 'Blog — AEO-APP.ai';
+    document.title = 'Blog - Blog Posts on AI Search Insights & Trends';
     let tag = document.querySelector('meta[name="description"]');
     if (!tag) {
       tag = document.createElement('meta');
@@ -44,7 +44,7 @@ export function PublicBlogIndexPage({ initialPosts }) {
       </div>
 
       <div className={s.content}>
-        <h1 className={s.pageTitle}>Blog</h1>
+        <h1 className={s.pageTitle}>Blog Posts on AI Search Insights &amp; Trends</h1>
         <p className={s.pageSub}>Articles and updates from the AEO-APP.ai team.</p>
 
         {error && <div className={s.error}>{error}</div>}

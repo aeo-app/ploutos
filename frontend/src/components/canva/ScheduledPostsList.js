@@ -8,6 +8,7 @@ const PLATFORM_NAME = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 
 const CONNECT_GROUP = { facebook: 'meta', instagram: 'meta', linkedin: 'linkedin', google_business: 'google_business', youtube: 'youtube' };
 const STATUS_LABEL = {
   pending: 'Scheduled', posted: 'Posted', partial: 'Partially posted', failed: 'Failed', cancelled: 'Cancelled',
+  needs_reconnect: 'Waiting for reconnect', retrying: 'Retrying',
 };
 
 /** `api` needs {listScheduled, cancelScheduled} — see socialPublishApi.js /
@@ -87,7 +88,7 @@ export function ScheduledPostsList({ api }) {
       </div>
       <div className={s.filters} role="tablist" aria-label="Post status">
         {[
-          ['all', 'All'], ['pending', 'Scheduled'], ['posted', 'Posted'], ['partial', 'Partial'], ['failed', 'Failed'], ['cancelled', 'Cancelled'],
+          ['all', 'All'], ['pending', 'Scheduled'], ['posted', 'Posted'], ['partial', 'Partial'], ['needs_reconnect', 'Waiting'], ['failed', 'Failed'], ['cancelled', 'Cancelled'],
         ].map(([value, label]) => (
           <button
             key={value} type="button" role="tab" aria-selected={filter === value}
@@ -121,12 +122,18 @@ export function ScheduledPostsList({ api }) {
                 const resultByPlatform = Object.fromEntries((item?.results || []).map(r => [r.platform, r]));
                 const hasResults = (item?.results || []).length > 0;
                 const isPending = item?.status === 'pending';
+                const isWaiting = item?.status === 'needs_reconnect';
                 const isCancelled = item?.status === 'cancelled';
+                const waitingFor = item?.waiting_platforms || [];
 
                 return (item?.platforms || []).map(p => {
                   const result = resultByPlatform[p];
                   const pState = !hasResults ? 'pending' : (result?.success ? 'success' : 'fail');
-                  const rowStatus = isCancelled ? 'cancelled' : isPending ? 'pending' : (pState === 'success' ? 'posted' : pState === 'fail' ? 'failed' : item?.status);
+                  const rowStatus = isCancelled ? 'cancelled'
+                    : (pState === 'success' ? 'posted'
+                      : (isWaiting && waitingFor.includes(p)) ? 'needs_reconnect'
+                        : (isPending && item?.attempts && waitingFor.includes(p)) ? 'retrying'
+                          : isPending ? 'pending' : (pState === 'fail' ? 'failed' : item?.status));
 
                   return (
                     <tr key={`${item?.schedule_id}-${p}`} className={s.tr}>
@@ -144,10 +151,11 @@ export function ScheduledPostsList({ api }) {
                         {item?.scheduled_time ? new Date(item.scheduled_time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}
                       </td>
                       <td>
-                        <span className={`${s.statusBadge} ${s[`status_${rowStatus}`] || ''}`}>{STATUS_LABEL[rowStatus] || rowStatus}</span>
+                        <span className={`${s.statusBadge} ${s[`status_${rowStatus}`] || ''}`} title={item?.note || ''}>{STATUS_LABEL[rowStatus] || rowStatus}</span>
+                        {item?.note && (rowStatus === 'needs_reconnect' || rowStatus === 'retrying') && <div style={{ fontSize: 11, color: '#92400E', marginTop: 4, maxWidth: 220 }}>{item.note}</div>}
                       </td>
                       <td className={s.imgCell}>
-                        {isPending && item?.image_url && (
+                        {(isPending || isWaiting) && item?.image_url && (
                           <a href={item.image_url} target="_blank" rel="noreferrer" className={s.imgLink}>
                             <img className={s.thumb} src={item.image_url} alt="" />
                             <span>View</span>
@@ -175,7 +183,7 @@ export function ScheduledPostsList({ api }) {
                         )}
                       </td>
                       <td className={s.actionsCell}>
-                        {isPending && (
+                        {(isPending || isWaiting) && (
                           <button
                             type="button" className={s.cancelBtn}
                             disabled={cancelling === item?.schedule_id}
@@ -184,7 +192,7 @@ export function ScheduledPostsList({ api }) {
                             {cancelling === item?.schedule_id ? '…' : 'Cancel'}
                           </button>
                         )}
-                        {(item?.status === 'failed' || item?.status === 'partial') && api.retryScheduled && (
+                        {(item?.status === 'failed' || item?.status === 'partial' || item?.status === 'needs_reconnect') && api.retryScheduled && (
                           <button
                             type="button" className={s.retryBtn}
                             disabled={retrying === item?.schedule_id}

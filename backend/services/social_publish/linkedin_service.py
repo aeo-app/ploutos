@@ -153,6 +153,21 @@ def exchange_code_for_token(code: str) -> dict:
     return resp.json()  # {"access_token", "expires_in", "refresh_token"?, ...}
 
 
+def refresh_access_token(refresh_token: str) -> dict:
+    """LinkedIn only issues refresh tokens to approved partner apps; when one is stored this renews the access token."""
+    _require_config()
+    resp = requests.post(
+        TOKEN_URL,
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token,
+              "client_id": LINKEDIN_CLIENT_ID, "client_secret": LINKEDIN_CLIENT_SECRET},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        timeout=REQUEST_TIMEOUT,
+    )
+    if not resp.ok:
+        raise LinkedInError(f"LinkedIn token refresh failed: {resp.status_code} {resp.text}", resp.status_code)
+    return resp.json()
+
+
 def get_member_urn(access_token: str) -> dict:
     """Identifies the connecting LinkedIn member via OpenID Connect's
     userinfo endpoint (NOT /v2/me, which is legacy and frequently rejects

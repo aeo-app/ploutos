@@ -46,7 +46,7 @@ export default function Faq() {
       <div className="sec-in narrow">
         <div className="sec-head center">
           <p className="eyebrow">FAQ</p>
-          <h2>Questions, answered.</h2>
+          <h2>AI Search Visibility FAQs &amp; Answers</h2>
         </div>
         <div className="faq-list">
           {FAQ_ITEMS.map((item, i) => (

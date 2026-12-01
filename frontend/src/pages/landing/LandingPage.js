@@ -44,15 +44,15 @@ import './LandingPage.css';
   AuthContext marks the user as authenticated (`authScreen === null`),
   App.js renders the existing application instead of this page.
 */
-export const HOME_TITLE = 'AEO-APP.ai — Track and improve your AI search visibility';
+export const HOME_TITLE = 'Track Your AI Search Visibility & Improve It';
 
 // The top-bar tabs, each served at its own address. `route` is passed by the build-time pre-render; in the browser it is the address.
 export const SECTION_PAGES = {
-  '/how-it-works': { title: 'How it works — AEO-APP.ai', description: 'See how AEO-APP.ai audits your AI search visibility, builds your content, and publishes it for you.' },
-  '/who-we-help': { title: 'Who we help — AEO-APP.ai', description: 'AEO App helps startups, small businesses and agencies get recommended by ChatGPT, Gemini and Google’s AI, with content created and auto-published for them.' },
-  '/features': { title: 'Features — AEO-APP.ai', description: 'Everything in AEO-APP.ai: AI visibility tracking, competitor analysis, keyword intelligence, content, and publishing.' },
-  '/pricing': { title: 'Pricing — AEO-APP.ai', description: 'Simple plans for tracking and improving your AI search visibility, from a free audit to a full content engine.' },
-  '/faq': { title: 'FAQ — AEO-APP.ai', description: 'Answers to common questions about AEO-APP.ai, AI search visibility, and how the platform works.' },
+  '/how-it-works': { title: 'How It Works: Track, Create, Auto-Publish', description: 'See how AEO-APP.ai audits your AI search visibility, builds your content, and publishes it for you.' },
+  '/who-we-help': { title: 'Who we help - Who Can Benefit from AI Search Visibility?', description: 'AEO App helps startups, small businesses and agencies get recommended by ChatGPT, Gemini and Google’s AI, with content created and auto-published for them.' },
+  '/features': { title: 'AI Visibility Monitoring Features', description: 'Everything in AEO-APP.ai: AI visibility tracking, competitor analysis, keyword intelligence, content, and publishing.' },
+  '/pricing': { title: 'Pricing - Pricing Plans & Features', description: 'Simple plans for tracking and improving your AI search visibility, from a free audit to a full content engine.' },
+  '/faq': { title: 'FAQ - AI Search Visibility FAQs & Answers', description: 'Answers to common questions about AEO-APP.ai, AI search visibility, and how the platform works.' },
 };
 
 // Pages written for one industry (e.g. /for/moving-companies). Also pre-rendered at build time.

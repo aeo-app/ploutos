@@ -31,7 +31,9 @@ export const INDUSTRY_PAGES = {};
 for (const s of INDUSTRY_LIST) {
   INDUSTRY_PAGES['/for/' + s.slug] = {
     ...s,
-    title: `AEO App for ${s.plural} — Get recommended by ChatGPT and Google`,
+    title: s.slug === 'moving-companies'
+      ? 'Get Your Moving Company Named by ChatGPT & Google'
+      : `AEO App for ${s.plural} — Get recommended by ChatGPT and Google`,
     description: `When ${s.who} ask ChatGPT, Gemini or Google’s AI ${s.askAbout}, make sure they name you. Free AI visibility audit for ${s.plural}.`,
   };
 }
