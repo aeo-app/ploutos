@@ -56,6 +56,7 @@ export function AdminDashboardPage({ onSelectUser, onReview }) {
       email: u => (u?.email || '').toLowerCase(),
       site: u => (u?.domain || '').toLowerCase(),
       plan: u => (u?.is_paid ? 0 : 1),
+      nextAnalysis: u => (u?.is_paid && u?.next_analysis_date ? u.next_analysis_date : ''),
       joined: u => u?.created_at || '',
     }[sort.key];
     return [...filtered].sort((x, y) => {
@@ -73,6 +74,7 @@ export function AdminDashboardPage({ onSelectUser, onReview }) {
     </th>
   );
   const joinedOf = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; };
+  const nextAnalysisOf = (u) => u?.is_paid ? joinedOf(u?.next_analysis_date || new Date().toISOString()) : '—';
 
   const totalUsers = users?.length || 0;
   const totalCompanies = useMemo(() => new Set((users || []).map(u => u?.company_name).filter(Boolean)).size, [users]);
@@ -127,7 +129,7 @@ export function AdminDashboardPage({ onSelectUser, onReview }) {
               <div className={s.tableWrap}>
                 <table className={s.table} data-testid="users-table">
                   <thead>
-                    <tr>{th('company', 'Company')}{th('name', 'User')}{th('email', 'Email')}{th('site', 'Website')}{th('plan', 'Plan')}{th('joined', 'Joined')}<th scope="col" className={s.thPlain}>Role</th><th scope="col" className={s.thPlain}><span className={s.srOnly}>Open</span></th></tr>
+                    <tr>{th('company', 'Company')}{th('name', 'User')}{th('email', 'Email')}{th('site', 'Website')}{th('plan', 'Plan')}{th('nextAnalysis', 'Next analysis')}{th('joined', 'Joined')}<th scope="col" className={s.thPlain}>Role</th><th scope="col" className={s.thPlain}><span className={s.srOnly}>Open</span></th></tr>
                   </thead>
                   <tbody>
                     {rows.map(u => (
@@ -137,6 +139,7 @@ export function AdminDashboardPage({ onSelectUser, onReview }) {
                         <td className={s.tdEmail}>{u?.email || '—'}</td>
                         <td>{u?.domain || <span className={s.muted}>—</span>}</td>
                         <td><Badge variant={u?.is_paid ? 'success' : 'warning'}>{u?.is_paid ? 'Paid' : 'Free'}</Badge></td>
+                        <td className={s.tdNowrap}>{nextAnalysisOf(u)}</td>
                         <td className={s.tdNowrap}>{joinedOf(u?.created_at)}</td>
                         <td>{u?.is_admin ? <Badge variant="brand">Admin</Badge> : <span className={s.muted}>User</span>}</td>
                         <td className={s.tdAct}>

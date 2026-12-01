@@ -16,13 +16,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from core.security import require_admin
 from db import is_admin as db_is_admin
-from db import is_user_paid
+from db import get_user_entitlement, is_user_paid
 from db.dynamo import get_analysis, list_all_users, list_analyses, save_analysis, set_admin, update_analysis_result
 from models.blog_models import GenerateBlogRequest
 from models.admin_models import (
@@ -100,16 +102,47 @@ async def list_users(admin_id: str = Depends(require_admin)):
     may briefly miss very old, inactive accounts until their next login.
     """
     users = list_all_users()
-    return UserListResponse(users=[
-        UserSummary(
+    summaries = []
+    for u in users:
+        entitlement = get_user_entitlement(u["user_id"])
+        now = datetime.now(timezone.utc)
+        next_analysis_date = now.isoformat()
+        active_paid = is_user_paid(u["user_id"])
+        if active_paid:
+            try:
+                items = (list_analyses(u["user_id"], analysis_type="aeo_prompts", limit=1) or {}).get("items") or []
+                last_run = datetime.fromisoformat(str(items[0].get("created_at")).replace("Z", "+00:00")) if items else None
+                if last_run:
+                    if last_run.tzinfo is None:
+                        last_run = last_run.replace(tzinfo=timezone.utc)
+                    paid_since = entitlement.get("paid_since")
+                    if paid_since:
+                        try:
+                            paid_since_date = datetime.fromisoformat(str(paid_since).replace("Z", "+00:00"))
+                            if paid_since_date.tzinfo is None:
+                                paid_since_date = paid_since_date.replace(tzinfo=timezone.utc)
+                            if last_run < paid_since_date:
+                                last_run = None
+                        except (TypeError, ValueError):
+                            pass
+                if last_run:
+                    interval_days = int(os.getenv("ANALYSIS_INTERVAL_DAYS", os.getenv("FREE_ANALYSIS_INTERVAL_DAYS", "30")))
+                    next_run = last_run + timedelta(days=interval_days)
+                    next_analysis_date = next_run.isoformat() if next_run > now else now.isoformat()
+            except Exception as e:
+                logging.warning(f"[admin] next analysis lookup failed for user={u['user_id']}: {e}")
+        elif not active_paid:
+            next_analysis_date = None
+        summaries.append(UserSummary(
             user_id=u["user_id"], email=u.get("email", ""), full_name=u.get("full_name", ""),
             company_name=u.get("company_name", ""), domain=u.get("domain", ""),
             created_at=u.get("created_at", ""),
             is_admin=db_is_admin(u["user_id"]),
             is_paid=is_user_paid(u["user_id"]),
-        )
-        for u in users
-    ])
+            paid_until=entitlement.get("paid_until"),
+            next_analysis_date=next_analysis_date,
+        ))
+    return UserListResponse(users=summaries)
 
 
 @router.post("/users/{user_id}/set-admin", response_model=UserSummary, summary="Grant or revoke admin access for a user")
@@ -138,10 +171,37 @@ async def set_user_admin(user_id: str, req: SetAdminRequest, admin_id: str = Dep
         logger.warning(f"[admin] Cognito group sync failed for {user_id} (non-fatal, DynamoDB still updated): {e}")
 
     set_admin(user_id, req.is_admin)
+    entitlement = get_user_entitlement(user_id)
+    now = datetime.now(timezone.utc)
+    next_analysis_date = now.isoformat()
+    if is_user_paid(user_id):
+        try:
+            items = (list_analyses(user_id, analysis_type="aeo_prompts", limit=1) or {}).get("items") or []
+            last_run = datetime.fromisoformat(str(items[0].get("created_at")).replace("Z", "+00:00")) if items else None
+            if last_run:
+                if last_run.tzinfo is None:
+                    last_run = last_run.replace(tzinfo=timezone.utc)
+                paid_since = entitlement.get("paid_since")
+                if paid_since:
+                    paid_since_date = datetime.fromisoformat(str(paid_since).replace("Z", "+00:00"))
+                    if paid_since_date.tzinfo is None:
+                        paid_since_date = paid_since_date.replace(tzinfo=timezone.utc)
+                    if last_run < paid_since_date:
+                        last_run = None
+                if last_run:
+                    interval_days = int(os.getenv("ANALYSIS_INTERVAL_DAYS", os.getenv("FREE_ANALYSIS_INTERVAL_DAYS", "30")))
+                    next_run = last_run + timedelta(days=interval_days)
+                    next_analysis_date = next_run.isoformat() if next_run > now else now.isoformat()
+        except Exception as e:
+            logging.warning(f"[admin] next analysis lookup failed for user={user_id}: {e}")
+    else:
+        next_analysis_date = None
     return UserSummary(
         user_id=u["user_id"], email=u.get("email", ""), full_name=u.get("full_name", ""),
         company_name=u.get("company_name", ""), domain=u.get("domain", ""),
         created_at=u.get("created_at", ""), is_admin=req.is_admin, is_paid=is_user_paid(user_id),
+        paid_until=entitlement.get("paid_until"),
+        next_analysis_date=next_analysis_date,
     )
 
 

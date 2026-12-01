@@ -1,7 +1,7 @@
 {
   "files": {
     "main.css": "/static/css/main.3bf3f88c.css",
-    "main.js": "/static/js/main.ae2c9b27.js",
+    "main.js": "/static/js/main.c5c9b214.js",
     "static/media/aeo-icon.png": "/static/media/aeo-icon.c77254d0c8ce1182e97d.png",
     "static/media/why-zero-click-search-is-reshaping-b2b-buyer-journeys.md": "/static/media/why-zero-click-search-is-reshaping-b2b-buyer-journeys.6be9f170010fc46fb114.md",
     "static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.md": "/static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.3ecd76d933e491afd466.md",
@@ -24,10 +24,10 @@
     "static/media/how-to-write-an-llmstxt-file-for-your-website.md": "/static/media/how-to-write-an-llmstxt-file-for-your-website.27ccca8674b359d43ceb.md",
     "index.html": "/index.html",
     "main.3bf3f88c.css.map": "/static/css/main.3bf3f88c.css.map",
-    "main.ae2c9b27.js.map": "/static/js/main.ae2c9b27.js.map"
+    "main.c5c9b214.js.map": "/static/js/main.c5c9b214.js.map"
   },
   "entrypoints": [
     "static/css/main.3bf3f88c.css",
-    "static/js/main.ae2c9b27.js"
+    "static/js/main.c5c9b214.js"
   ]
 }

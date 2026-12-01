@@ -16,6 +16,8 @@ class UserSummary(BaseModel):
     created_at: str
     is_admin: bool = False
     is_paid: bool = False
+    paid_until: Optional[str] = None
+    next_analysis_date: Optional[str] = None
 
 
 class UserListResponse(BaseModel):
