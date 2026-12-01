@@ -81,6 +81,9 @@ export const aeoApi = {
   strategyPage: (req) => call("POST", "/strategy/page", req),
   siteStyle: (url, company_name) => call("POST", "/site-style", { url, company_name: company_name || "Company" }),
   strategyPages: (prompt) => call("GET", `/strategy/pages?prompt=${encodeURIComponent(prompt)}`),
+  // Content Strategy: ready-to-use content, one per prompt, and how many more the plan allows
+  contents:    () => call("GET", "/content"),
+  makeContent: (req) => call("POST", "/content", req),
   editBlog:    (req) => call("PUT", "/blog-draft", req),
   socialPosts: (req) => call("POST", "/social-posts", req),
   siteChecks:  (url) => call("POST", "/site-checks", { url }),

@@ -15,7 +15,7 @@ const META = {
   insights:       ['Insights', 'Real measurements of your website, from Google'],
   profile:        ['Company Profile', 'Your website and business details, as AI engines should see them'],
   aeoSeo:         ['SEO Strategy', 'Rank higher on Google for a keyword'],
-  aeoStrategy:    ['Content Strategy', 'Strategy, blogs and social posts for your selected prompts'],
+  aeoStrategy:    ['Content Strategy', 'Ready-to-use website content for your selected prompts'],
   aeoBlogs:       ['Blog Topics', 'Blogs written to win your selected prompts'],
   aeoCalendar:    ['Social Media Calendar', 'A month of posters and reels for every channel, week by week'],
   compete:        ['Competitor Analysis', 'Visibility scores, DA estimates & keyword rankings'],

@@ -10,14 +10,14 @@ import { downloadImage } from '../../api/downloadImage';
 import { useAeo } from '../AeoContext';
 import { useConnectProgress } from '../useConnectProgress';
 import { clearConnectInProgress } from '../../utils/oauthReturn';
-import { EngCell, SocialChannelsCard } from '../parts';
+import { SocialChannelsCard } from '../parts';
 import { BrandKitGate, ShortPlayer } from '../BrandKit';
 import { CompanyPhotos } from '../CompanyPhotos';
-import { PageStudio } from '../PageStudio';
+import { ContentStudio } from '../ContentStudio';
 import { MediaOptions, EMPTY_MEDIA, mediaPayload, reelPayload } from '../MediaOptions';
 import { BlogTopicsPage } from '../../pages/BlogTopicsPage';
 import { exportMarkdown, exportPdf, exportWord } from '../blogExport';
-import { BLOG_TAG, CHANNELS, channelState, hkey, engineNames, engineShort, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek } from '../utils';
+import { BLOG_TAG, CHANNELS, channelState, hkey, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek } from '../utils';
 
 
 // Older cached posts (or a model slip) can have an empty visual — derive one from the post so it is never blank.
@@ -37,16 +37,6 @@ function useTargets() {
   const active = list[Math.min(idx, Math.max(list.length - 1, 0))] || null;
   const row = (analysis?.prompts || []).find(p => p.text === active);
   return { list, active, row, setIdx, setPage, hasSelection: saved.selected_prompts.length > 0 };
-}
-
-function TargetChips({ t }) {
-  return (
-    <div className="ae-target">
-      <span className="ae-eyebrow">Target prompt</span>
-      {t.list.map((p, i) => <button key={p} className={`ae-tchip ${p === t.active ? 'on' : ''}`} onClick={() => t.setIdx(i)}>{p}</button>)}
-      <a onClick={() => t.setPage('aeoPrompts')} style={{ fontSize: 13, fontWeight: 700, marginLeft: 4 }}>{t.hasSelection ? 'Change prompts' : `Showing your top ${t.list.length} prompts — choose your own →`}</a>
-    </div>
-  );
 }
 
 function NeedAnalysis({ setPage }) {
@@ -125,45 +115,6 @@ function RankFirst() {
 function Retry({ title, text, onRetry, label = 'Generate' }) {
   return (
     <div className="ae-empty"><h2>{title}</h2><p>{text}</p><button className="ae-btn primary" onClick={onRetry}>{label}</button></div>
-  );
-}
-
-/* ── Content strategy ───────────────────────────────────────────────────── */
-function StrategyBlock({ t }) {
-  const { analysis, content, busy, loadStrategy } = useAeo();
-  const data = content.strategy[t.active];
-  const isBusy = !!busy['strategy|' + t.active];
-  const retry = useAutoLoad('strategy', t.active, !!data, () => loadStrategy(t.active));
-
-  if (!data) {
-    return isBusy ? <Generating title={`Building your strategy for “${t.active}”`} text="Reading the market, then drafting the answer we want AI to give, the pages to publish and a 4-week plan…" />
-      : <Retry title="Content strategy" text={`Build the answer we want AI to give for “${t.active}”, the pages to publish, and a 4-week plan.`} label="Generate strategy" onRetry={retry} />;
-  }
-  return (
-    <section className="ae-card" style={{ padding: 24, gap: 20 }}>
-      <div className="ae-row" style={{ alignItems: 'flex-start' }}>
-        <div className="ae-col" style={{ gap: 4, maxWidth: 760 }}><span className="ae-eyebrow p">Content strategy</span><h2 className="lg">How to own “{t.active}”</h2></div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {engineShort(analysis).map((s, j) => (
-            <div key={s} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '8px 10px', borderRadius: 10, background: '#f8f8fd' }}>
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--ae-faint)' }}>{s}</span><EngCell x={t.row ? t.row.engines[j] : null} j={j} names={engineNames(analysis)} />
-            </div>
-          ))}
-        </div>
-      </div>
-      {data.limited && <PreviewBanner what="You see the answer and the first two weeks of the plan. Writing full pages and the last two weeks are part of a paid plan." />}
-      <div className="ae-answer"><span className="ae-eyebrow p">The answer we want AI to give</span><span style={{ fontSize: 15, lineHeight: 1.55, fontWeight: 500 }}>{data.answer}</span></div>
-      <PageStudio t={t} data={data} />
-      <div className="ae-col" style={{ gap: 8 }}>
-        <span className="ae-eyebrow p">Your 4-week plan</span>
-        <div className="ae-plan">
-          {data.plan.map((w, i) => (
-            <div key={i}><span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: '#4f46e5' }}>{w.week}</span><span style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.45 }}>{w.task}</span></div>
-          ))}
-          {data.limited && [3, 4].map(n => <div key={n} style={{ cursor: 'pointer', opacity: .6 }}><span style={{ fontSize: 11, fontWeight: 700, color: '#4f46e5' }}>WEEK {n}</span><span style={{ fontSize: 13 }}>🔒 Locked</span></div>)}
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -1067,7 +1018,7 @@ function CalendarBlock({ t }) {
 export function StrategyAeoPage() {
   const t = useTargets();
   if (!t.active) return <NeedAnalysis setPage={t.setPage} />;
-  return <><TargetChips t={t} /><StrategyBlock t={t} /><BlogsBlock t={t} /><CalendarBlock t={CAL_TARGET} /></>;
+  return <ContentStudio t={t} />;
 }
 function Tabs({ tabs, value, onChange }) {
   return <div className="ae-seg">{tabs.map(([id, label]) => <button key={id} className={value === id ? 'on' : ''} onClick={() => onChange(id)}>{label}</button>)}</div>;
