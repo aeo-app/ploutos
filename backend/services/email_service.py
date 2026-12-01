@@ -1,5 +1,5 @@
 """
-services/email_service.py — transactional email through AWS SES
+services/email_service.py — transactional email through fastapi-mail (SMTP)
 ================================================================
 Four emails:
 
@@ -12,19 +12,28 @@ Rules this module keeps:
   * Email NEVER breaks the app. Every send is best-effort, runs in a background thread and only logs on failure.
   * Each event is sent once. Payments are claimed with a conditional write on the payment record, so the webhook,
     the status poll and the renewal job cannot send the same receipt twice.
-  * Nothing is sent unless SES_FROM_EMAIL is set (so local/dev runs stay silent).
+  * Nothing is sent unless MAIL_FROM and MAIL_SERVER are set (so local/dev runs stay silent).
+
+Sending goes through fastapi-mail (SMTP, pure Python). Use any SMTP account: your company mail, Zoho, Outlook /
+Microsoft 365, Gmail (app password), Brevo, SendGrid / Mailgun SMTP, ... (the SMTP details come from the environment).
 
 Configuration (environment):
-  SES_FROM_EMAIL          verified SES sender, e.g. "AEO-APP.ai <no-reply@aeo-app.com>"   (required to send)
-  SES_REGION              default: AWS_REGION or ap-southeast-1
-  SES_CONFIGURATION_SET   optional SES configuration set (bounce/complaint tracking)
+  MAIL_FROM               sender address, e.g. no-reply@aeo-app.com                              (required to send)
+  MAIL_FROM_NAME          display name, default "AEO-APP.ai"
+  MAIL_SERVER             SMTP host, e.g. smtp.zoho.com                                            (required to send)
+  MAIL_PORT               default 587
+  MAIL_STARTTLS           default true  (port 587)
+  MAIL_SSL_TLS            default false (set true with port 465)
+  MAIL_USERNAME / MAIL_PASSWORD   SMTP login (omit both for an open relay)
+  MAIL_VALIDATE_CERTS     default true
+  MAIL_REPLY_TO           optional Reply-To address
   ADMIN_NOTIFY_EMAILS     comma-separated admin recipients; falls back to ADMIN_EMAILS
-  SES_REPLY_TO            optional Reply-To address
   APP_URL                 default https://aeo-app.com   (links in the emails)
   EMAIL_ENABLED           set to "false" to switch every email off
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import os
@@ -32,9 +41,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, Future
 from datetime import datetime, timezone
-
-import boto3
-from botocore.exceptions import BotoCoreError, ClientError
+from email.utils import parseaddr
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +53,23 @@ _pending_lock = threading.Lock()
 
 # ── configuration ────────────────────────────────────────────────────────────
 
+def _flag(name: str, default: bool) -> bool:
+    return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
+
+
 def _from_email() -> str:
-    return os.getenv("SES_FROM_EMAIL", "").strip()
+    """MAIL_FROM may be 'Name <a@b.com>' or just 'a@b.com' — only the address part is used here."""
+    return parseaddr(os.getenv("MAIL_FROM", ""))[1].strip()
+
+
+def _from_name() -> str:
+    given = parseaddr(os.getenv("MAIL_FROM", ""))[0].strip()
+    return os.getenv("MAIL_FROM_NAME", "").strip() or given or BRAND
 
 
 def enabled() -> bool:
-    return os.getenv("EMAIL_ENABLED", "true").lower() != "false" and bool(_from_email())
+    return (os.getenv("EMAIL_ENABLED", "true").lower() != "false"
+            and bool(_from_email()) and bool(os.getenv("MAIL_SERVER", "").strip()))
 
 
 def _app_url() -> str:
@@ -71,39 +89,47 @@ def admin_recipients() -> list[str]:
 
 # ── sending ──────────────────────────────────────────────────────────────────
 
-def _client():
-    return boto3.client("ses", region_name=os.getenv("SES_REGION") or os.getenv("AWS_REGION", "ap-southeast-1"))
+def _conn_config():
+    from fastapi_mail import ConnectionConfig
+    user = os.getenv("MAIL_USERNAME", "").strip()
+    return ConnectionConfig(
+        MAIL_USERNAME=user,
+        MAIL_PASSWORD=os.getenv("MAIL_PASSWORD", ""),
+        MAIL_FROM=_from_email(),
+        MAIL_FROM_NAME=_from_name(),
+        MAIL_SERVER=os.getenv("MAIL_SERVER", "").strip(),
+        MAIL_PORT=int(os.getenv("MAIL_PORT", "587")),
+        MAIL_STARTTLS=_flag("MAIL_STARTTLS", True),
+        MAIL_SSL_TLS=_flag("MAIL_SSL_TLS", False),
+        USE_CREDENTIALS=bool(user),
+        VALIDATE_CERTS=_flag("MAIL_VALIDATE_CERTS", True),
+        TIMEOUT=int(os.getenv("MAIL_TIMEOUT", "20")),
+    )
 
 
 def _send_now(to: list[str], subject: str, html_body: str, text_body: str) -> bool:
+    """Send one email through fastapi-mail. Returns True when the SMTP server accepted it. Never raises."""
     to = [t for t in to if t]
     if not to or not enabled():
         return False
-    kwargs = {
-        "Source": _from_email(),
-        "Destination": {"ToAddresses": to},
-        "Message": {
-            "Subject": {"Data": subject, "Charset": "UTF-8"},
-            "Body": {"Html": {"Data": html_body, "Charset": "UTF-8"}, "Text": {"Data": text_body, "Charset": "UTF-8"}},
-        },
-    }
-    if os.getenv("SES_REPLY_TO"):
-        kwargs["ReplyToAddresses"] = [os.getenv("SES_REPLY_TO").strip()]
-    if os.getenv("SES_CONFIGURATION_SET"):
-        kwargs["ConfigurationSetName"] = os.getenv("SES_CONFIGURATION_SET").strip()
     try:
-        resp = _client().send_email(**kwargs)
-        logger.info("[email] sent '%s' to %s (MessageId=%s)", subject, ", ".join(to), resp.get("MessageId"))
+        from fastapi_mail import FastMail, MessageSchema, MessageType, MultipartSubtypeEnum
+        msg = MessageSchema(
+            subject=subject, recipients=to, body=html_body, subtype=MessageType.html,
+            alternative_body=text_body, multipart_subtype=MultipartSubtypeEnum.alternative,
+            reply_to=[os.getenv("MAIL_REPLY_TO").strip()] if os.getenv("MAIL_REPLY_TO") else [],
+        )
+        # This runs in a background worker thread (see _dispatch), so it owns its own event loop.
+        asyncio.run(FastMail(_conn_config()).send_message(msg))
+        logger.info("[email] sent '%s' to %s", subject, ", ".join(to))
         return True
-    except (ClientError, BotoCoreError) as e:
-        logger.error("[email] SES send failed for '%s' to %s: %s", subject, ", ".join(to), e)
     except Exception as e:  # never let email break the caller
-        logger.error("[email] unexpected error sending '%s': %s", subject, e, exc_info=True)
+        logger.error("[email] SMTP send failed for '%s' to %s: %s", subject, ", ".join(to), e)
     return False
 
 
 def _dispatch(fn, *args) -> None:
-    """Run a send in the background so signup / payment responses are never delayed by SES."""
+    """Run a send in the background so signup / payment responses are never delayed by the mail server."""
     def _run():
         try:
             fn(*args)

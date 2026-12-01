@@ -19,6 +19,7 @@ dependencies = [
 
     # AWS — single SDK for Bedrock, Cognito, DynamoDB
     "boto3==1.44.2",
+    "fastapi-mail==1.4.1",  # signup + payment emails over SMTP
     "botocore==1.44.2",
 
     # HTTP client for the Airwallex payment gateway API, and for fetching

@@ -23,6 +23,9 @@ cryptography==43.0.1
 dnspython==2.7.0
 python-multipart==0.0.20
 
+# Transactional email over SMTP (signup + payment emails)
+fastapi-mail==1.4.1
+
 beautifulsoup4==4.12.3
 APScheduler==3.11.0
 
