@@ -218,6 +218,7 @@ class AeoBlogDraftRequest(AnalyseRequest):
     title: str = Field(..., min_length=3, max_length=300)
     words: int = Field(default=1000, ge=300, le=3000)
     refresh: bool = False
+    only_saved: bool = False      # open a blog that was already written; never write (or charge for) a new one
 
 
 class BlogSection(BaseModel):
@@ -398,6 +399,45 @@ class AeoPillarAsset(BaseModel):
     cta: Optional[PageCta] = None
     checklist: list[str] = Field(default_factory=list)  # what to fill in before publishing
     cached: bool = False
+
+
+# ── Content Strategy: ready-to-use content for one prompt ─────────────────────────────────────────────────────────
+class AeoPromptContentRequest(AnalyseRequest):
+    prompt: str = Field(..., min_length=3, max_length=300)
+
+
+class AeoPromptContent(BaseModel):
+    prompt: str
+    slug: str = ""
+    link: str = ""                               # suggested full address on the customer's site
+    meta_title: str = ""
+    meta_description: str = ""
+    headline: str = ""
+    answer: str = ""                             # 2-3 sentences that answer the prompt directly
+    sections: list[BlogSection] = Field(default_factory=list)
+    faqs: list[PillarFaq] = Field(default_factory=list)
+    created_at: str = ""
+    cached: bool = False
+
+
+class ContentAllowance(BaseModel):
+    plan: Literal["free", "starter_pass", "starter", "growth", "scale"]
+    limit: int
+    used: int
+    left: int
+    period: Literal["total", "month"]
+    resets_on: str = ""                          # ISO date the monthly allowance starts again
+    can_generate: bool = True
+
+
+class AeoPromptContentList(BaseModel):
+    contents: list[AeoPromptContent] = Field(default_factory=list)
+    allowance: ContentAllowance
+
+
+class AeoPromptContentResult(BaseModel):
+    content: AeoPromptContent
+    allowance: ContentAllowance
 
 
 # ── The look of the customer's own website (colours + fonts), so a new page can match it ─────────────────────────

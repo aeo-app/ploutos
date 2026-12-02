@@ -225,7 +225,6 @@ export function NextStepsCard({ soc, onManage, onChoose }) {
   const connected = channels.filter(c => c.key === 'connected').length;
   // If the status could not be loaded, fall back to what is already saved on the account.
   const plans = status === false ? new Set(team.strategy || []).size : (st.content_plans || []).length;
-  const previews = (st.content_plan_previews || []).length;
   const drafted = Object.values(saved.blog_state || {}).filter(b => b && (b.drafted || b.approved)).length;
   const blogs = Math.max(st.blogs || 0, drafted, (team.blogs || []).length);
   const seoN = (st.seo_keywords || []).length;
@@ -245,9 +244,9 @@ export function NextStepsCard({ soc, onManage, onChoose }) {
     },
     {
       id: 'content', title: 'Generate your content', done: plans > 0,
-      doneText: `Content plan ready for ${plural(plans, 'question')}`,
-      text: previews ? `You have a free preview for ${plural(previews, 'question')}. Unlock the full plan to use it.` : 'A content plan, website pages and posts for the questions you chose.',
-      action: plans > 0 ? 'Open content plan' : 'Generate content', onClick: goTo(setPage, 'aeoStrategy'),
+      doneText: `Content ready for ${plural(plans, 'question')}`,
+      text: 'Ready-to-use website content for the questions you chose.',
+      action: plans > 0 ? 'Open content' : 'Generate content', onClick: goTo(setPage, 'aeoStrategy'),
     },
     {
       id: 'blogs', title: 'Write your blogs', done: blogs > 0, tag: lockTag,

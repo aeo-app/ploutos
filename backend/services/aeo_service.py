@@ -779,6 +779,53 @@ Plain text only, no markdown."""
     )
 
 
+def _content_fields(d: dict, prompt: str, url: str, fallback_title: str = "") -> dict:
+    slug = _slugify(d.get("slug") or d.get("headline") or fallback_title or prompt)
+    sections = [{"h": str(x.get("h", "")).strip()[:200], "p": str(x.get("p", "")).strip()}
+                for x in (d.get("sections") or []) if isinstance(x, dict) and str(x.get("h", "")).strip() and str(x.get("p", "")).strip()][:10]
+    faqs = [{"q": str(f.get("q", "")).strip()[:300], "a": str(f.get("a", "")).strip()}
+            for f in (d.get("faqs") or []) if isinstance(f, dict) and str(f.get("q", "")).strip() and str(f.get("a", "")).strip()][:12]
+    return {
+        "prompt": prompt, "slug": slug, "link": f"{_site_root(url)}/{slug}" if slug and url else "",
+        "meta_title": str(d.get("meta_title") or d.get("page_title") or "").strip()[:80],
+        "meta_description": str(d.get("meta_description", "")).strip()[:170],
+        "headline": str(d.get("headline") or fallback_title or "").strip()[:140],
+        "answer": str(d.get("answer") or d.get("intro") or "").strip()[:900],
+        "sections": sections, "faqs": faqs,
+    }
+
+
+def generate_prompt_content(req, usage_tracker: TokenUsageTracker | None = None):
+    """Ready-to-use website content for one prompt: suggested address, meta title and description, the text and an FAQ."""
+    from models.aeo_models import AeoPromptContent
+    prompt = f"""
+Company: {req.company_name}   Website: {req.url}   Market: {req.market}   Industry: {req.industry}
+{_site_block(req.url, req.company_name)}
+Question people ask AI tools: "{req.prompt}"
+
+Write website content that helps {req.company_name} get recommended when someone asks ChatGPT, Gemini, Claude or Google's AI
+answers this question. Answer the question first, then support the answer. Use only what the website content above supports
+about {req.company_name}. Do NOT invent client names, quotes, prices, statistics, awards, review counts, years in business, phone
+numbers, emails or addresses. If a detail is not in the website content, leave it out of the sentence completely: NEVER write
+square-bracket placeholders such as [add your price]. Write for the customer, in plain words, no jargon, no markdown.
+Return ONE JSON object with EXACTLY these keys:
+{{
+  "slug": "short-url-slug-with-hyphens built from the question's main words",
+  "meta_title": "under 60 characters, the question's main words near the start",
+  "meta_description": "under 155 characters, answers the question and gives a reason to click",
+  "headline": "the main heading, under 70 characters",
+  "answer": "2 to 3 sentences that answer the question directly and name {req.company_name}",
+  "sections": [ {{"h": "heading", "p": "body, paragraphs separated by \\n\\n"}} ],
+  "faqs": [ {{"q": "a related question a customer would ask", "a": "a direct answer in 1 to 3 sentences"}} ]
+}}
+Write 4 to 6 sections and 5 to 7 FAQs."""
+    d = _drop_vendor(_strip_placeholders(_parse_json(_converse(_SYSTEM, prompt, max_tokens=6000, usage_tracker=usage_tracker))))
+    fields = _content_fields(d, req.prompt, req.url)
+    if not fields["sections"] or not fields["answer"]:
+        raise RuntimeError("The content came back incomplete — please try again.")
+    return AeoPromptContent(**fields)
+
+
 def generate_aeo_blog_draft(
     req: AeoBlogDraftRequest, usage_tracker: TokenUsageTracker | None = None,
 ) -> AeoBlogDraftResponse:

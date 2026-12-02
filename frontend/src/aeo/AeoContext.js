@@ -44,6 +44,8 @@ export function AeoProvider({ children }) {
   const [lastRun, setLastRun] = useState(null);           // ISO timestamp of the latest analysis
   const [content, setContent] = useState({ strategy: {}, blog: {}, social: {}, pillar: {}, seo: {}, seocontent: {}, seopage: {} });
   const [busy, setBusy] = useState({});                   // "strategy|prompt" → true while generating
+  // Content Strategy: { loaded, items: lower-cased prompt → content, allowance: what the plan still allows }
+  const [promptContent, setPromptContent] = useState({ loaded: false, items: {}, allowance: null });
   const inflight = useRef(new Set());                 // de-dupes concurrent generations of the same asset
   const savedRef = useRef(saved);
   savedRef.current = saved;
@@ -256,8 +258,66 @@ export function AeoProvider({ children }) {
       setContent(c => ({ ...c, pillar: { ...pages.reduce((m, a) => ({ ...m, [pageKey(a.prompt, a.template, a.title)]: a }), {}), ...c.pillar } }));
     } catch (e) { /* the list is a convenience; a failure here should not interrupt the page */ }
   }, [goScreen, logout]);
+  const contentKey = (prompt) => String(prompt || '').trim().toLowerCase();
+  const loadContents = useCallback(async () => {
+    try {
+      const r = await withTokenExpiry(aeoApi.contents(), { goScreen, logout });
+      setPromptContent({ loaded: true, items: Object.fromEntries((r?.contents || []).map(c => [contentKey(c.prompt), c])), allowance: r?.allowance || null });
+    } catch (e) {
+      setPromptContent(p => ({ ...p, loaded: true }));
+      if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not load your content.' });
+    }
+  }, [goScreen, logout, toast]);
+  /** Writes the content for one prompt (once per prompt; the server enforces the plan's limit). */
+  const makeContent = useCallback(async (prompt) => {
+    const bk = `content|${prompt}`;
+    if (inflight.current.has(bk)) return null;
+    inflight.current.add(bk);
+    setBusy(b => ({ ...b, [bk]: true }));
+    try {
+      const r = state.request;
+      const d = await withTokenExpiry(aeoApi.makeContent({
+        company_name: r.company_name, url: r.url, market: r.market || 'Global', industry: r.industry || 'General', prompt,
+      }), { goScreen, logout });
+      setPromptContent(p => ({ loaded: true, items: { ...p.items, [contentKey(prompt)]: d.content }, allowance: d.allowance || p.allowance }));
+      return d.content;
+    } catch (e) {
+      if (e.code === 'PaymentRequired') requirePayment('aeoStrategy');
+      else if (e.code !== 'TokenExpired') toast({ type: e.code === 'AnalysisLimit' ? 'info' : 'error', message: e.message });
+      return null;
+    } finally {
+      inflight.current.delete(bk);
+      setBusy(b => { const n = { ...b }; delete n[bk]; return n; });
+    }
+  }, [state.request, goScreen, logout, toast, requirePayment]);
+  // A new plan or pass changes what is allowed: refresh the count once it is known.
+  const contentsLoaded = promptContent.loaded;
+  useEffect(() => { if (contentsLoaded) loadContents(); }, [isPaid, passActive]); // eslint-disable-line
+
   const loadBlogDraft = (prompt, topic, refresh) =>
     generate('blog', `${prompt}|${topic.title}`, { prompt, type: topic.type, title: topic.title, words: topic.words || 1000 }, aeoApi.blogDraft, refresh);
+  /** Opens a blog that was already written. Never writes (or charges for) a new one: returns null if it isn't saved, false if it is already opening. */
+  const openBlogDraft = useCallback(async (prompt, topic) => {
+    const key = `${prompt}|${topic.title}`;
+    const bk = `open|${key}`;
+    if (inflight.current.has(bk)) return false;
+    inflight.current.add(bk);
+    setBusy(b => ({ ...b, [bk]: true }));
+    try {
+      const r = state.request;
+      const data = await withTokenExpiry(aeoApi.blogDraft({
+        company_name: r.company_name, url: r.url, market: r.market || 'Global', industry: r.industry || 'General',
+        prompt, type: topic.type, title: topic.title, words: topic.words || 1000, only_saved: true,
+      }), { goScreen, logout });
+      setContent(c => ({ ...c, blog: { ...c.blog, [key]: data } }));
+      return data;
+    } catch (e) {
+      return null;     // not saved (or a network hiccup): the page offers to open it again
+    } finally {
+      inflight.current.delete(bk);
+      setBusy(b => { const n = { ...b }; delete n[bk]; return n; });
+    }
+  }, [state.request, goScreen, logout]);
 
   /** Saves the customer's edits to a blog draft and updates the open copy. Returns true on success. */
   const editBlog = async (prompt, title, fields) => {
@@ -393,12 +453,13 @@ export function AeoProvider({ children }) {
 
   const value = useMemo(() => ({
     loadPage, loadSavedPages, loadSeoPage, loadSavedSeoPages,
+    promptContent, loadContents, makeContent,
     quota, analysis, rawAnalysis, restorePrompt, setCompanyPhotos, prev, lastRun, saved, savedLoaded, team, content, busy, loading: !!state.loading.aeoPrompts,
     addPrompt, removePrompt, addCompetitor, removeCompetitor, togglePrompt, clearSelection, setSelectedPrompts, runAnalysis,
-    loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
+    loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, openBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
     brand, detecting, saveBrand, uploadLogo, detectBrand, adoptSiteLogo, setCalendarKeywords, setCalendarStart, suggestKeywords, siteKeywords,
     // eslint-disable-next-line
-  }), [analysis, rawAnalysis, prev, lastRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch]);
+  }), [analysis, rawAnalysis, prev, lastRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch, promptContent, loadContents, makeContent, openBlogDraft]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

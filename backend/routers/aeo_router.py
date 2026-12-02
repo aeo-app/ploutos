@@ -22,6 +22,7 @@ import base64
 import json
 import logging
 import os
+import threading
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -29,7 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 
 from core.security import get_current_user_id, get_real_user_id, require_paid_access
-from core.plan_limits import weekly_limits
+from core.plan_limits import content_allowance, weekly_limits
 from core.paywall import paywall_guard, payment_required, raise_if_lapsed, subscription_state
 from core import starter_pass
 from services.aeo_service import _drop_vendor
@@ -49,6 +50,7 @@ from db import (
 from db.dynamo import normalize_domain
 from models.aeo_models import (
     AeoPillarAssetRequest, AeoPillarAsset, SiteStyleRequest, SiteStyleResponse,
+    AeoPromptContent, AeoPromptContentList, AeoPromptContentRequest, AeoPromptContentResult, ContentAllowance,
     CALENDAR_PROMPT,
     BlogTopicIdea,
     AeoBlogDraftRequest,
@@ -71,6 +73,7 @@ from models.aeo_models import (
     SocialLinkRequest,
 )
 from services.aeo_service import (
+    generate_prompt_content,
     generate_aeo_blog_draft,
     generate_aeo_social,
     social_shape_ok,
@@ -384,8 +387,11 @@ def seo_pages(keyword: str = Query(..., min_length=2, max_length=120), user_id: 
 @router.post("/blog-draft", response_model=AeoBlogDraftResponse, summary="Draft one blog topic")
 def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user_id)):
     _enforce_domain(user_id, req.url, req.company_name)
+    saved = get_aeo_content(user_id, "blog", f"{req.prompt}|{req.title}")
+    if req.only_saved and not saved:
+        raise HTTPException(status_code=404, detail="This blog has not been written yet.")
     # Reading an existing draft (including one written by our team) is free; generating a new one is paid.
-    spend = None if get_aeo_content(user_id, "blog", f"{req.prompt}|{req.title}") else _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
+    spend = None if saved else _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
     out = _cached_or_generate(
         user_id, "blog", f"{req.prompt}|{req.title}", req.refresh and not _pass_only(user_id), AeoBlogDraftResponse,
         lambda t: generate_aeo_blog_draft(req, usage_tracker=t),
@@ -445,6 +451,92 @@ def strategy_pages(prompt: str = Query(..., min_length=3, max_length=300), user_
             logger.warning(f"[aeo] skipped a saved page for user={user_id} that no longer matches the schema")
     out.sort(key=lambda x: x[0], reverse=True)
     return {"pages": [a for _, a in out]}
+
+
+# ── Content Strategy: one piece of ready-to-use content per prompt ───────────────────────────────────────────────────
+CONTENT_KIND = "prompt_content"
+_content_locks: dict[str, threading.Lock] = {}
+_content_locks_guard = threading.Lock()
+
+
+def _content_lock(user_id: str) -> threading.Lock:
+    # One generation at a time per account, so two quick clicks cannot go over the plan's limit.
+    with _content_locks_guard:
+        return _content_locks.setdefault(user_id, threading.Lock())
+
+
+def _saved_contents(user_id: str) -> dict[str, dict]:
+    """Content made here, keyed by the lower-cased prompt. Content from the old Content Strategy flow is not shown:
+    customers generate it again in the new format."""
+    made: dict[str, dict] = {}
+    for c in list_aeo_content(user_id):
+        d = c.get("data") or {}
+        prompt = str(d.get("prompt", "")).strip()
+        if prompt and c.get("kind") == CONTENT_KIND:
+            made[prompt.lower()] = d
+    return made
+
+
+def _content_allowance(user_id: str, made: dict[str, dict], acting: bool) -> ContentAllowance:
+    a = ContentAllowance(**content_allowance(user_id, [d.get("created_at", "") for d in made.values() if not d.get("by_team")]))
+    if acting:
+        a.can_generate = True        # our team can write content for a customer whatever their plan
+    return a
+
+
+def _content_limit_error(user_id: str, a: ContentAllowance) -> HTTPException:
+    if a.plan == "free":
+        return payment_required(user_id, "Your free plan includes content for 1 prompt. Choose a plan to create content for more prompts.")
+    if a.plan == "starter_pass":
+        return payment_required(user_id, f"Your Starter Pass includes content for {a.limit} prompts and they are all used. Choose a plan to create more.")
+    when = datetime.fromisoformat(a.resets_on).strftime("%d %b %Y") if a.resets_on else "next month"
+    if a.plan == "starter":
+        return HTTPException(status_code=402, detail=f"Your Starter plan includes content for {a.limit} prompts a month. Upgrade to Growth for 20 a month, or create more from {when}.")
+    return HTTPException(status_code=429, detail=f"You have used this month's content for {a.limit} prompts. You can create more from {when}.")
+
+
+def _as_content(d: dict) -> Optional[AeoPromptContent]:
+    try:
+        return AeoPromptContent(**{**d, "cached": True})
+    except Exception:  # noqa: BLE001 — an unreadable older record is skipped, not shown broken
+        logger.warning(f"[aeo] skipped saved content for prompt={d.get('prompt')!r} that no longer matches the schema")
+        return None
+
+
+@router.get("/content", response_model=AeoPromptContentList, summary="Content already made for each prompt, and how many more this plan allows")
+def prompt_contents(user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
+    made = _saved_contents(user_id)
+    items = [_as_content(d) for d in made.values()]
+    return AeoPromptContentList(contents=[c for c in items if c], allowance=_content_allowance(user_id, made, acting))
+
+
+@router.post("/content", response_model=AeoPromptContentResult, summary="Write the content for one prompt (once per prompt)")
+def prompt_content(req: AeoPromptContentRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
+    _enforce_domain(user_id, req.url, req.company_name)
+    key = req.prompt.strip().lower()
+    with _content_lock(user_id):
+        made = _saved_contents(user_id)
+        existing = _as_content(made[key]) if key in made else None
+        if existing:
+            return AeoPromptContentResult(content=existing, allowance=_content_allowance(user_id, made, acting))
+        allowance = _content_allowance(user_id, made, acting)
+        if not acting:
+            if allowance.plan == "free":
+                raise_if_lapsed(user_id)
+            if not allowance.can_generate:
+                raise _content_limit_error(user_id, allowance)
+        try:
+            content = generate_prompt_content(req, usage_tracker=TokenUsageTracker())
+        except Exception as e:
+            logger.error(f"[aeo] content generation failed: {e}", exc_info=True)
+            raise HTTPException(status_code=502, detail="We could not write this content right now. Please try again in a minute.")
+        data = {**content.model_dump(), "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "by_team": acting}
+        try:
+            save_aeo_content(user_id, CONTENT_KIND, req.prompt.strip(), data)
+        except Exception as e:  # noqa: BLE001 — never lose a paid-for generation because the save failed
+            logger.error(f"[aeo] saving content failed: {e}", exc_info=True)
+        made[key] = data
+        return AeoPromptContentResult(content=AeoPromptContent(**data), allowance=_content_allowance(user_id, made, acting))
 
 
 class BlogDraftEdit(BaseModel):
@@ -1065,8 +1157,11 @@ def content_status(user_id: str = Depends(get_current_user_id)):
     for c in list_aeo_content(user_id):
         d, kind = c.get("data") or {}, c.get("kind", "")
         prompt = str(d.get("prompt", "")).strip()
-        if kind == "strategy" and prompt:
-            (previews if d.get("limited") else plans).append(prompt)
+        # "Content ready" must match the Content Strategy tab, which shows only content made in the new format
+        if kind == "strategy" and prompt and d.get("limited"):
+            previews.append(prompt)
+        elif kind == CONTENT_KIND and prompt:
+            plans.append(prompt)
         elif kind == "social" and prompt and not d.get("limited"):
             calendars.append(prompt)
         elif kind == "blog":

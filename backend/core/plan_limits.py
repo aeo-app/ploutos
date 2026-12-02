@@ -8,15 +8,28 @@ Posters and reels are created one week at a time, and the numbers depend on the 
     Scale    7 posters + 2 reels a week
 
 A customer without a paid plan gets the free preview (1 poster, 1 reel). A paid account whose plan is not recorded counts as Starter.
+
+Content Strategy content (one per prompt) has its own limits:
+
+    Free          1 prompt, once
+    Starter Pass  5 prompts, once
+    Starter       5 prompts a month
+    Growth        20 prompts a month
+    Scale         20 prompts a month
 """
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
 PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 2), "growth": (5, 2), "scale": (7, 2)}
 FREE_WEEKLY = (1, 1)
+
+MONTHLY_CONTENT: dict[str, int] = {"starter": 5, "growth": 20, "scale": 20}
+FREE_CONTENT = 1
+PASS_CONTENT = 5
 
 
 def plan_id_of(user_id: str) -> str | None:
@@ -28,7 +41,8 @@ def plan_id_of(user_id: str) -> str | None:
             return "scale"
         if not is_user_paid(user_id):
             return None
-        plan = str(get_user_entitlement(user_id).get("plan") or "").lower()
+        # some accounts were saved with the display name ("Growth plan") instead of the id
+        plan = str(get_user_entitlement(user_id).get("plan") or "").lower().removesuffix(" plan").strip()
         return plan if plan in PLAN_WEEKLY else "starter"
     except Exception as e:  # noqa: BLE001 - never block content over a lookup; fall back to the smallest paid plan
         logger.warning(f"[plan] could not read the plan of {user_id}: {e}")
@@ -39,3 +53,32 @@ def weekly_limits(user_id: str) -> tuple[int, int]:
     """(posters per week, reels per week) for this customer."""
     pid = plan_id_of(user_id)
     return PLAN_WEEKLY[pid] if pid else FREE_WEEKLY
+
+
+def _ts(value: str) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def content_allowance(user_id: str, made_at: list[str], now: datetime | None = None) -> dict:
+    """How many more prompts this account can get Content Strategy content for.
+    `made_at` holds the creation times of the content the customer generated (our team's work is not counted)."""
+    from core import starter_pass
+
+    now = now or datetime.now(timezone.utc)
+    pid = plan_id_of(user_id)
+    if pid:
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        used = sum(1 for t in made_at if (d := _ts(t)) and d >= start)
+        limit, period = MONTHLY_CONTENT[pid], "month"
+        resets_on = (start + timedelta(days=32)).replace(day=1).date().isoformat()
+        plan = pid
+    else:
+        plan, limit = ("starter_pass", PASS_CONTENT) if starter_pass.active_pass(user_id) else ("free", FREE_CONTENT)
+        used, period, resets_on = len(made_at), "total", ""
+    left = max(0, limit - used)
+    return {"plan": plan, "limit": limit, "used": used, "left": left, "period": period,
+            "resets_on": resets_on, "can_generate": left > 0}

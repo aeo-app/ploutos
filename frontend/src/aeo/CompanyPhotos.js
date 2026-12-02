@@ -65,12 +65,12 @@ export function CompanyPhotos({ compact }) {
       <div className="ae-row" style={{ gap: 12, flexWrap: 'wrap' }}>
         <div className="ae-col" style={{ gap: 2, minWidth: 0 }}>
           <span className="ae-eyebrow p">Company photos <em style={{ fontStyle: 'normal', fontWeight: 500 }}>(optional)</em></span>
-          <b style={{ fontSize: compact ? 14 : 16 }}>{list.length ? `${list.length} photo${list.length > 1 ? 's' : ''} will be used for your posters` : 'Add real photos of your company'}</b>
+          <b style={{ fontSize: compact ? 14 : 16 }}>{list.length > 1 ? `Up to ${list.length} photos will be used for your posters` : list.length ? '1 photo will be used for your posters' : 'Add real photos of your company'}</b>
         </div>
         {compact && <button type="button" className="ae-btn sm" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'Hide' : list.length ? 'Manage photos' : 'Add photos'}</button>}
       </div>
       {open && <>
-        <span className="ae-note">Upload photos of your office, team, products, services or the work you do. Your posters are built from these real photos, so they look like your business. Without photos, posters use professional real-world photographs instead. Never cartoons.</span>
+        <span className="ae-note">Upload photos of your office, team, products, services or the work you do, and your posters will be built from your real photos so they look like your business. If you skip this step, we’ll create professional, photorealistic AI-generated images that match your industry. No cartoons, ever.</span>
         <div className="ae-cphs">
           {list.map(p => <Thumb key={p.url} item={{ ...p, view: fresh[p.url] }} onRemove={() => remove(p.url)} />)}
           {list.length < MAX_COMPANY_PHOTOS && (

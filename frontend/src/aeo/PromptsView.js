@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAeo, usePromptRows } from './AeoContext';
 import { Icon } from './Icon';
@@ -37,7 +37,7 @@ const SORTS = {
 };
 
 export function PromptsView() {
-  const { analysis, rawAnalysis, saved, content, addPrompt, removePrompt, restorePrompt, togglePrompt, clearSelection, setSelectedPrompts } = useAeo();
+  const { analysis, rawAnalysis, saved, promptContent, loadContents, addPrompt, removePrompt, restorePrompt, togglePrompt, clearSelection, setSelectedPrompts } = useAeo();
   const { rows, pendingCount } = usePromptRows();
   const { setPage, requirePayment } = useApp();
   const [filter, setFilter] = useState('all');
@@ -56,7 +56,9 @@ export function PromptsView() {
   const attn = useFirstPick(count);
   const open = rows.filter(r => !r.locked);
   const locked = rows.filter(r => r.locked);
-  const made = useMemo(() => new Set(Object.values(content.strategy || {}).map(c => c && c.prompt).filter(Boolean)), [content.strategy]);
+  // "Content created" = content made in the Content Strategy tab (keyed by the lower-cased prompt)
+  useEffect(() => { if (!promptContent.loaded) loadContents(); }, []); // eslint-disable-line
+  const made = promptContent.items;
 
   const realRun = !!checkedLine(analysis);       // the AI tools were really asked (older analyses were estimates)
   const realSearches = open.some(r => r.keyword); // searches/mo are real Google numbers for each question's keyword
@@ -105,7 +107,7 @@ export function PromptsView() {
         : r.pending || !r.volume_estimate ? 'Monthly searches are found in your next analysis' : `About ${num(r.volume_estimate)} people ask this each month (estimate)`,
       intentLine: it ? it[3] : 'Intent: worked out in your next analysis',
       visText: vis == null ? 'Next analysis' : vis + '%',
-      created: made.has(r.text),
+      created: !!made[String(r.text || '').trim().toLowerCase()],
     };
   };
 
@@ -222,7 +224,7 @@ export function PromptsView() {
                     <div className="pp-side">
                       <div className="pp-facts"><span><Icon name="users" size={16} />{d.searchLine}</span><span><Icon name="target" size={16} />{d.intentLine}</span></div>
                       <div className="pp-btns dv-nopr">
-                        <button type="button" className="dv-btn primary" onClick={() => createFor(r)}><Icon name="pen-line" size={15} />Create content for this</button>
+                        <button type="button" className="dv-btn primary" onClick={() => createFor(r)}><Icon name="pen-line" size={15} />{d.created ? 'Open content' : 'Create content for this'}</button>
                         <button type="button" className="dv-btn" style={{ color: '#1c1b3a' }} onClick={() => remove(r)}>Remove question</button>
                       </div>
                     </div>
@@ -262,7 +264,7 @@ export function PromptsView() {
                     {d.engines.map(e => <span key={e.name}><b>{e.name}:</b> {e.plain}</span>)}
                     {realRun && d.real && <span className="dv-nopr"><RealAnswersButton prompt={r.text} /></span>}
                     <span className="pp-sm">{d.searchLine}</span><span className="pp-sm">{d.intentLine}</span>
-                    <button type="button" className="dv-btn primary" style={{ height: 44, justifyContent: 'flex-start' }} onClick={() => createFor(r)}>Create content for this</button>
+                    <button type="button" className="dv-btn primary" style={{ height: 44, justifyContent: 'flex-start' }} onClick={() => createFor(r)}>{d.created ? 'Open content' : 'Create content for this'}</button>
                     <button type="button" className="dv-btn" style={{ height: 44, justifyContent: 'flex-start', color: '#1c1b3a' }} onClick={() => remove(r)}>Remove question</button>
                   </div>
                 )}

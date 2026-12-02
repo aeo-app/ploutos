@@ -29,7 +29,7 @@ export default function Hero({ onGetStarted }) {
             <button type="submit" className="btn btn-primary btn-lg">Get my free audit</button>
           </form>
           <ul className="ticks">
-            <li><CheckIcon size={16} />Free audit and 1 week of content</li>
+            <li><CheckIcon size={16} />Get a Full Website Audit &amp; One Week of Content for Only $10</li>
             <li><CheckIcon size={16} />Takes about 60 seconds</li>
           </ul>
         </div>
