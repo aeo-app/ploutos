@@ -23,7 +23,7 @@ const META = {
   contentStrategy:['Keyword Content Strategy', 'Competitor-informed, SEO-optimised content per keyword'],
   articleGenerator:['Article Generator', 'Generate a full article for a keyword'],
   blogs:          ['Blogs', 'Your published and draft blogs'],
-  blogTopics:     ['Team Blog Topics', 'Topics prepared for you by the AEO-APP team'],
+  blogTopics:     ['Blog Topics', 'Blogs written to win your selected prompts'],
   publishCalendar:['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   relocationCalendar: ['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   report:         ['Full Report', 'Everything about how you show up in AI search, on one page'],

@@ -387,8 +387,11 @@ def seo_pages(keyword: str = Query(..., min_length=2, max_length=120), user_id: 
 @router.post("/blog-draft", response_model=AeoBlogDraftResponse, summary="Draft one blog topic")
 def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user_id)):
     _enforce_domain(user_id, req.url, req.company_name)
+    saved = get_aeo_content(user_id, "blog", f"{req.prompt}|{req.title}")
+    if req.only_saved and not saved:
+        raise HTTPException(status_code=404, detail="This blog has not been written yet.")
     # Reading an existing draft (including one written by our team) is free; generating a new one is paid.
-    spend = None if get_aeo_content(user_id, "blog", f"{req.prompt}|{req.title}") else _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
+    spend = None if saved else _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
     out = _cached_or_generate(
         user_id, "blog", f"{req.prompt}|{req.title}", req.refresh and not _pass_only(user_id), AeoBlogDraftResponse,
         lambda t: generate_aeo_blog_draft(req, usage_tracker=t),

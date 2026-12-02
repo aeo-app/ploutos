@@ -296,6 +296,28 @@ export function AeoProvider({ children }) {
 
   const loadBlogDraft = (prompt, topic, refresh) =>
     generate('blog', `${prompt}|${topic.title}`, { prompt, type: topic.type, title: topic.title, words: topic.words || 1000 }, aeoApi.blogDraft, refresh);
+  /** Opens a blog that was already written. Never writes (or charges for) a new one: returns null if it isn't saved, false if it is already opening. */
+  const openBlogDraft = useCallback(async (prompt, topic) => {
+    const key = `${prompt}|${topic.title}`;
+    const bk = `open|${key}`;
+    if (inflight.current.has(bk)) return false;
+    inflight.current.add(bk);
+    setBusy(b => ({ ...b, [bk]: true }));
+    try {
+      const r = state.request;
+      const data = await withTokenExpiry(aeoApi.blogDraft({
+        company_name: r.company_name, url: r.url, market: r.market || 'Global', industry: r.industry || 'General',
+        prompt, type: topic.type, title: topic.title, words: topic.words || 1000, only_saved: true,
+      }), { goScreen, logout });
+      setContent(c => ({ ...c, blog: { ...c.blog, [key]: data } }));
+      return data;
+    } catch (e) {
+      return null;     // not saved (or a network hiccup): the page offers to open it again
+    } finally {
+      inflight.current.delete(bk);
+      setBusy(b => { const n = { ...b }; delete n[bk]; return n; });
+    }
+  }, [state.request, goScreen, logout]);
 
   /** Saves the customer's edits to a blog draft and updates the open copy. Returns true on success. */
   const editBlog = async (prompt, title, fields) => {
@@ -434,10 +456,10 @@ export function AeoProvider({ children }) {
     promptContent, loadContents, makeContent,
     quota, analysis, rawAnalysis, restorePrompt, setCompanyPhotos, prev, lastRun, saved, savedLoaded, team, content, busy, loading: !!state.loading.aeoPrompts,
     addPrompt, removePrompt, addCompetitor, removeCompetitor, togglePrompt, clearSelection, setSelectedPrompts, runAnalysis,
-    loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
+    loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, openBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
     brand, detecting, saveBrand, uploadLogo, detectBrand, adoptSiteLogo, setCalendarKeywords, setCalendarStart, suggestKeywords, siteKeywords,
     // eslint-disable-next-line
-  }), [analysis, rawAnalysis, prev, lastRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch, promptContent, loadContents, makeContent]);
+  }), [analysis, rawAnalysis, prev, lastRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch, promptContent, loadContents, makeContent, openBlogDraft]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
