@@ -184,10 +184,10 @@ export function BillingPage() {
           </div>
         )}
 
-        {paymentMethodSummary && (
+        {(paymentMethodSummary || autoRenew) && (
           <div className={s.paymentMethodRow}>
             <span className={s.paymentMethodLabel}>💳 Saved payment method:</span>
-            <span className={s.paymentMethodValue}>{paymentMethodSummary}</span>
+            <span className={s.paymentMethodValue}>{paymentMethodSummary || 'Card saved with Airwallex'}</span>
             <button
               type="button" className={s.autoRenewToggleBtn}
               disabled={togglingRenew}
@@ -196,6 +196,11 @@ export function BillingPage() {
             >
               {togglingRenew ? '…' : autoRenew ? 'Auto-renew: On' : 'Auto-renew: Off'}
             </button>
+          </div>
+        )}
+        {isPaid && !paymentMethodSummary && !autoRenew && (
+          <div className={s.statusText} style={{ marginTop: 10 }}>
+            No card is saved, so this plan will not renew by itself{paidUntil ? ` — it ends on ${formatDate(paidUntil)}` : ''}. Choose a plan below and keep “Save my card for future payments” ticked to turn on automatic renewal.
           </div>
         )}
         {renewToggleError && <div className={s.errorBox} style={{ marginTop: 10 }}>{renewToggleError}</div>}

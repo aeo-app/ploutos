@@ -244,6 +244,9 @@ def get_plan_price(plan_id: str, currency: str | None = None, marketing: bool = 
             logger.info(f"[airwallex] catalog refreshed — {len(_catalog_prices)} plan(s) resolved: {list(_catalog_prices.keys())}")
         except (AirwallexError, ValueError, TypeError) as exc:
             catalog_fetch_failed = True
+            # Do not retry (two network calls, up to 15 s each) on every single price lookup while Airwallex is
+            # unreachable: try again in 30 s, and serve the fallback prices until then.
+            _catalog_loaded_at = now - AIRWALLEX_CATALOG_CACHE_SECONDS + 30
             logger.warning(f"[airwallex] product catalog fetch failed: {exc}")
 
     live_price = _catalog_prices.get(plan_id, {}).get(currency_code)
@@ -375,6 +378,21 @@ class AirwallexError(Exception):
     def __init__(self, message: str, status_code: int | None = None):
         super().__init__(message)
         self.status_code = status_code
+
+    @property
+    def readable(self) -> str:
+        """The message Airwallex itself gave ("Card was declined"), without the HTTP/JSON wrapping, for showing to a customer."""
+        text = str(self)
+        brace = text.find("{")
+        if brace >= 0:
+            try:
+                body = json.loads(text[brace:])
+                msg = body.get("message") or (body.get("error") or {}).get("message")
+                if msg:
+                    return str(msg).strip()
+            except (ValueError, AttributeError):
+                pass
+        return text
 
 
 # ── Token caching (mirrors the Bedrock STS-credential caching pattern) ───────

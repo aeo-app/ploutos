@@ -1,10 +1,10 @@
 {
   "files": {
-    "main.css": "/static/css/main.3bf3f88c.css",
-    "main.js": "/static/js/main.c5c9b214.js",
+    "main.css": "/static/css/main.8a882abc.css",
+    "main.js": "/static/js/main.8c03ef35.js",
     "static/media/aeo-icon.png": "/static/media/aeo-icon.c77254d0c8ce1182e97d.png",
     "static/media/why-zero-click-search-is-reshaping-b2b-buyer-journeys.md": "/static/media/why-zero-click-search-is-reshaping-b2b-buyer-journeys.6be9f170010fc46fb114.md",
-    "static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.md": "/static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.3ecd76d933e491afd466.md",
+    "static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.md": "/static/media/aeo-app-beginners-guide-free-audit-first-ai-citation.468069cefa4b2c0d8a2c.md",
     "static/media/ai_visibility_audit_guide.md": "/static/media/ai_visibility_audit_guide.429f2ee1102e4cf9591e.md",
     "static/media/does-automated-blog-posting-help-chatgpt-ranking.md": "/static/media/does-automated-blog-posting-help-chatgpt-ranking.5d24dbdf02fe192fed35.md",
     "static/media/chatgpt_vs_claude_brand_citations_blog_post.md": "/static/media/chatgpt_vs_claude_brand_citations_blog_post.fb62272470c758d5ed0e.md",
@@ -23,11 +23,11 @@
     "static/media/how-to-add-faq-page-schema-in-10-minutes.md": "/static/media/how-to-add-faq-page-schema-in-10-minutes.2d782c113fbe7a6a7e36.md",
     "static/media/how-to-write-an-llmstxt-file-for-your-website.md": "/static/media/how-to-write-an-llmstxt-file-for-your-website.27ccca8674b359d43ceb.md",
     "index.html": "/index.html",
-    "main.3bf3f88c.css.map": "/static/css/main.3bf3f88c.css.map",
-    "main.c5c9b214.js.map": "/static/js/main.c5c9b214.js.map"
+    "main.8a882abc.css.map": "/static/css/main.8a882abc.css.map",
+    "main.8c03ef35.js.map": "/static/js/main.8c03ef35.js.map"
   },
   "entrypoints": [
-    "static/css/main.3bf3f88c.css",
-    "static/js/main.c5c9b214.js"
+    "static/css/main.8a882abc.css",
+    "static/js/main.8c03ef35.js"
   ]
 }

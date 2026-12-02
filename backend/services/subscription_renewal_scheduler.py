@@ -26,9 +26,13 @@ yanking access over a single transient card decline.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
-from db import list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid
+from db import (get_user_entitlement, claim_activation, release_activation, list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid,
+                update_payment_intent_status)
+from db.dynamo import _pk
+from services import payment_outcome
 from services.airwallex_service import (
     AirwallexError,
     PAID_ACCESS_DAYS,
@@ -49,8 +53,27 @@ logger = logging.getLogger(__name__)
 RENEWAL_SUCCESS_STATUSES = {"SUCCEEDED"}
 
 
-def _compute_next_paid_until(plan_id: str | None = None) -> str:
-    return (datetime.now(timezone.utc) + (paid_access_delta(plan_id) or timedelta(days=PAID_ACCESS_DAYS))).isoformat().replace("+00:00", "Z")
+def _compute_next_paid_until(plan_id: str | None = None, current_paid_until: str | None = None) -> str:
+    """The new end of access after a renewal. Counted from the END of the period just paid for (not from "now"):
+    the job charges up to RENEWAL_WINDOW_HOURS early, and counting from now would give away that time on every cycle
+    and make the renewal date creep earlier each month."""
+    base = datetime.now(timezone.utc)
+    current = _parse(current_paid_until)
+    if current is not None:
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        base = max(base, current)
+    return (base + (paid_access_delta(plan_id) or timedelta(days=PAID_ACCESS_DAYS))).isoformat().replace("+00:00", "Z")
+
+
+def _set_status(intent_id: str, status: str) -> None:
+    """Update the stored status of a payment just saved. Payments are looked up through a secondary index that can lag
+    a moment behind a fresh write, so retry briefly rather than silently leaving the old status."""
+    for attempt in range(5):
+        if update_payment_intent_status(intent_id, status):
+            return
+        time.sleep(0.4 * (attempt + 1))
+    logger.warning(f"[renewal] could not update the stored status of {intent_id} to {status}")
 
 
 def _parse(ts):
@@ -118,32 +141,54 @@ def process_due_renewals() -> int:
             # against the saved, verified consent — this is the step that
             # actually charges the card with no shopper present.
             intent = create_payment_intent(user_id, plan_id, currency=currency, customer_id=customer_id)
-            result = confirm_renewal_with_consent(intent["id"], customer_id, consent_id)
-            status = result.get("status", "")
-
-            save_payment_intent(
-                user_id=user_id, payment_intent_id=intent["id"], amount=amount,
-                currency=result.get("currency", currency), status=status,
+            # Recorded BEFORE the charge is confirmed, so a webhook that arrives while we are still waiting for
+            # Airwallex's reply can already find this payment (it used to be ignored as "unknown").
+            record_sk = save_payment_intent(
+                user_id=user_id, payment_intent_id=intent["id"], amount=amount, currency=currency,
+                status=intent.get("status", "CREATED"),
                 description=f"{PLANS[plan_id]['name']} plan (auto-renewal)", plan_id=plan_id, is_renewal=True,
             )
+            try:
+                result = confirm_renewal_with_consent(intent["id"], customer_id, consent_id)
+            except AirwallexError as e:
+                _set_status(intent["id"], "FAILED")
+                set_payment_details(intent["id"], failure_reason=e.readable)
+                raise
+            status = str(result.get("status", "")).upper()
+            _set_status(intent["id"], status)
+            outcome = payment_outcome.outcome_of(result, RENEWAL_SUCCESS_STATUSES, {"FAILED", "CANCELLED", "EXPIRED"})
+            card = payment_outcome.card_of(result)
+            if card:
+                set_payment_details(intent["id"], card_brand=card.get("brand"), card_last4=card.get("last4"))
 
-            if status in RENEWAL_SUCCESS_STATUSES:
-                set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id), plan=plan_id, currency=currency)
-                set_payment_details(intent["id"], activated_at=datetime.now(timezone.utc).isoformat())   # so the webhook doesn't extend access a second time
+            if outcome == "succeeded":
+                # claim_activation: only one of (this job, the webhook) may extend access for this payment
+                if claim_activation(_pk(user_id), record_sk):
+                    try:
+                        current = get_user_entitlement(user_id).get("paid_until") or entitlement.get("paid_until")
+                        set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id, current), plan=plan_id, currency=currency)
+                    except Exception:
+                        release_activation(_pk(user_id), record_sk)
+                        raise
                 set_renewal_status(user_id, "succeeded")
                 logger.info(f"[renewal] user={user_id} renewed successfully, plan={plan_id}, {amount} {currency}")
+            elif outcome == "failed" or status in ("REQUIRES_CUSTOMER_ACTION", "REQUIRES_PAYMENT_METHOD"):
+                # The bank wants the cardholder present (3-D Secure / OTP) or declined the card: nothing will settle by
+                # itself, so say so now (the customer sees the reason on the Billing page) instead of leaving it "pending".
+                reason = payment_outcome.failure_reason(result) if outcome == "failed" else \
+                    "Your bank needs you to confirm this payment. Please pay again from the Billing page to renew."
+                _set_status(intent["id"], "FAILED" if outcome == "failed" else status)
+                set_payment_details(intent["id"], failure_reason=reason)
+                set_renewal_status(user_id, "failed", reason=reason)
+                logger.warning(f"[renewal] user={user_id} renewal not completed (status={status}): {reason}")
             else:
-                # Not immediately a failure — some payment methods need an
-                # extra async step before settling. The webhook (same
-                # payment.succeeded/payment.failed handling as any other
-                # intent) is the actual source of truth for anything that
-                # doesn't resolve synchronously here; this just records
-                # what we know right now.
+                # Not immediately a failure — some payment methods need an extra async step before settling. The
+                # webhook (same payment_intent.* handling as any other intent) is the source of truth for those.
                 set_renewal_status(user_id, "pending", reason=f"Payment status: {status}")
                 logger.info(f"[renewal] user={user_id} renewal intent created, awaiting webhook confirmation (status={status})")
 
         except (AirwallexError, LookupError) as e:
-            set_renewal_status(user_id, "failed", reason=str(e))
+            set_renewal_status(user_id, "failed", reason=getattr(e, "readable", str(e)))
             logger.error(f"[renewal] renewal charge failed for user={user_id}: {e}")
         except Exception as e:
             set_renewal_status(user_id, "failed", reason="Unexpected error — please contact support if this persists")
