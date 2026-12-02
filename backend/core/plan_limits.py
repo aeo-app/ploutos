@@ -3,11 +3,12 @@ core/plan_limits.py - what each subscription plan includes each week
 =====================================================================
 Posters and reels are created one week at a time, and the numbers depend on the plan:
 
-    Starter  3 posters + 2 reels a week
+    Starter  3 posters a week (reels come with Growth and Scale)
     Growth   5 posters + 2 reels a week
     Scale    7 posters + 2 reels a week
 
-A customer without a paid plan gets the free preview (1 poster, 1 reel). A paid account whose plan is not recorded counts as Starter.
+A free account sees its calendar and the content suggestion for each post, but creates no posters or reels; a Starter Pass adds
+1 poster and 1 reel (core/starter_pass.py). A paid account whose plan is not recorded counts as Starter.
 
 Content Strategy content (one per prompt) has its own limits:
 
@@ -24,8 +25,8 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 2), "growth": (5, 2), "scale": (7, 2)}
-FREE_WEEKLY = (1, 1)
+PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 0), "growth": (5, 2), "scale": (7, 2)}
+FREE_WEEKLY = (0, 0)
 
 MONTHLY_CONTENT: dict[str, int] = {"starter": 5, "growth": 20, "scale": 20}
 FREE_CONTENT = 1

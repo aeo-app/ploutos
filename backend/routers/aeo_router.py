@@ -921,7 +921,7 @@ def start_short(req: ShortRequest, background: BackgroundTasks, user_id: str = D
     from services import poster_weeks
     calendar_reel = str(req.day_date).startswith("aeo-")
     if calendar_reel:
-        poster_weeks.check_reel(user_id, req.day_date, acting)      # the plan's reels per week (Starter, Growth and Scale: 2)
+        poster_weeks.check_reel(user_id, req.day_date, acting)      # the plan's reels per week (Growth and Scale: 2; Starter: none)
     params = req.model_dump()
     params["keywords"] = clean_keywords(params.get("keywords"))
     # Check the photos belong to this customer now, so a bad link fails straight away instead of inside the background job.

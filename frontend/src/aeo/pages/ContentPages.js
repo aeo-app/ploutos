@@ -135,20 +135,83 @@ function PostImg({ src }) {
   return <img src={url} alt="Post visual" title="Click to view full size" onError={onError} onClick={() => window.open(url, '_blank', 'noopener')} />;
 }
 
-function VisualBrief({ post, fallback, hasImg, working, onSave, onRegen, video, word = 'Short' }) {
-  const [txt, setTxt] = useState(post.visual || fallback);
-  useEffect(() => { setTxt(post.visual || fallback); }, [post.visual, fallback]);
-  const changed = txt.trim() !== (post.visual || fallback).trim();
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Posting time suggested for each calendar item, in the person's own time zone. Nothing posts until they schedule it.
+const SUGGESTED_TIME = { poster: '10:00', reel: '18:00' };
+const suggestedTime = (reel) => (reel ? SUGGESTED_TIME.reel : SUGGESTED_TIME.poster);
+const fmtTime = (hhmm) => {
+  const [h, m] = String(hhmm || '').split(':').map(Number);
+  return new Date(2000, 0, 1, h || 0, m || 0).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+};
+const timeOfDate = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+function UploadButton({ label, busyLabel, busy, disabled, accept, onFile, testId }) {
   return (
-    <div className="ae-vsug" style={{ gap: 8 }}>
-      <span className="ae-eyebrow p">{video ? 'Content suggestion for the video' : 'Content suggestion for the image'}</span>
-      <textarea className="ae-input" style={{ minHeight: 76, resize: 'vertical', fontFamily: 'inherit', padding: '9px 12px' }} maxLength={800} value={txt} onChange={e => setTxt(e.target.value)}
-        placeholder={video ? 'Describe what the video should show — e.g. a mover carefully wrapping furniture in a bright Singapore apartment' : 'Describe the image you want — e.g. a friendly team at work, bright office, blue and white colours'} />
-      <span className="ae-note">{video ? `We make a vertical ${word} from realistic scenes of this, with your logo and contact details. You can also upload your own ${word}.` : 'Change this to tell us what the image should show — we create a realistic photo of it with your logo and contact details. You can also upload your own image.'}</span>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="ae-btn sm primary" disabled={!!working || !txt.trim()} onClick={() => onRegen(txt.trim())}>{working === (video ? 'vid' : 'ai') ? (video ? 'Creating video…' : 'Generating…') : hasImg ? (video ? `↻ Save & regenerate ${word}` : '↻ Save & regenerate image') : (video ? `✨ Save & generate ${word}` : '✨ Save & generate image')}</button>
-        <button type="button" className="ae-btn sm" disabled={!!working || !changed || !txt.trim()} onClick={() => onSave(txt.trim())}>Save suggestion only</button>
+    <label className={`ae-btn sm${disabled ? ' is-disabled' : ''}`} style={{ cursor: disabled ? 'default' : 'pointer' }} data-testid={testId}>
+      {busy ? busyLabel : label}
+      <input type="file" accept={accept} style={{ display: 'none' }} disabled={disabled} onChange={e => { onFile(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+    </label>
+  );
+}
+
+/** Step 2 of a post: the content suggestion is checked (and saved) first, then the image or reel is made from it.
+ *  Once made it stays; it can only be replaced by uploading your own. */
+function MediaStep({ p, word, fallback, has, working, locked, lockText, lockButton, onUnlock, allowUpload, onSaveBrief, onGenerate, onUpload, onDownload, extra, media }) {
+  const saved = (p.post.visual || fallback || '').trim();
+  const [txt, setTxt] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setTxt(saved); }, [saved, p.k]);
+  const dirty = txt.trim() !== saved;
+  const thing = p.reel ? word : 'image';
+  const making = working === 'ai' || working === 'vid';
+  const save = async () => { setSaving(true); await onSaveBrief(txt.trim()); setSaving(false); };
+  const upload = allowUpload && (
+    <UploadButton label={has ? 'Replace with your own' : p.reel ? `Upload your own ${word}` : 'Upload your own image'} busyLabel="Uploading…"
+      busy={working === 'up' || working === 'upv'} disabled={!!working} accept={p.reel ? 'video/mp4,video/quicktime,video/webm,video/*' : 'image/*'} onFile={onUpload} testId="upload-own" />
+  );
+
+  if (has) {
+    return (
+      <div className="ae-step-body">
+        <span className="ae-step-ok">✓ {p.reel ? `${word} ready` : 'Image ready'}</span>
+        <div className="ae-step-btns">
+          <button type="button" className="ae-btn sm" disabled={working === 'dl'} onClick={onDownload}>{working === 'dl' ? 'Preparing…' : '⬇ Download'}</button>
+          {upload}
+          {extra}
+        </div>
+        <details className="ae-step-more"><summary>Content suggestion it was made from</summary><p>{saved}</p></details>
+        <span className="ae-note">Once made, the {thing} stays as it is. To use a different one, upload your own.</span>
       </div>
+    );
+  }
+  return (
+    <div className="ae-step-body">
+      <label className="ae-step-label" htmlFor={`vis-${p.k}`}>Content suggestion: what the {thing} will show</label>
+      {locked
+        ? <p className="ae-step-sug" data-testid="sug-text">{saved}</p>
+        : <textarea id={`vis-${p.k}`} className="ae-input ae-step-ta" rows={4} maxLength={800} value={txt} onChange={e => setTxt(e.target.value)} data-testid="sug-input"
+            placeholder={p.reel ? 'Describe what the video should show' : 'Describe the image you want'} />}
+      {!locked && (
+        <div className="ae-step-btns">
+          <button type="button" className="ae-btn sm" disabled={!dirty || saving || !txt.trim()} onClick={save} data-testid="sug-save">{saving ? 'Saving…' : 'Save content'}</button>
+          <span className="ae-note">{dirty ? `Save your changes first, then generate the ${thing}.` : `Check it, change it if you like, save it, then generate the ${thing}.`}</span>
+        </div>
+      )}
+      {!locked && media}
+      {locked ? (
+        <div className="ae-cs-lock" data-testid="media-locked">
+          <span>{lockText}</span>
+          {lockButton && <button type="button" className="ae-btn primary sm" onClick={onUnlock}>{lockButton}</button>}
+        </div>
+      ) : (
+        <div className="ae-step-btns">
+          <button type="button" className="ae-btn primary sm" data-testid="gen-image" disabled={!!working || dirty || !txt.trim()} title={dirty ? 'Save your changes first' : undefined} onClick={() => onGenerate(saved)}>
+            {making ? (p.reel ? `Creating your ${word}… (a few minutes)` : 'Generating…') : p.reel ? `🎬 Generate ${word}` : '✨ Generate image'}
+          </button>
+          {upload}
+        </div>
+      )}
+      {locked && upload && <div className="ae-step-btns">{upload}</div>}
     </div>
   );
 }
@@ -174,7 +237,7 @@ function PostEditForm({ ch, post, reel, saving, onSave, onCancel }) {
   );
 }
 
-function PostPreview({ ch, post, reel, when, short, brand, handle, img, vid, vthumb, v, i, showVisual, onToggleVisual, visualSlot }) {
+function PostPreview({ ch, post, reel, short, brand, handle, img, vid, vthumb, v, i }) {
   const ini = brand.split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const tint = TINTS[(i + v) % TINTS.length];
   const id = ch.id;
@@ -188,12 +251,11 @@ function PostPreview({ ch, post, reel, when, short, brand, handle, img, vid, vth
 
       <div className={`ae-post-img${!reel && img ? ' has-img' : ''}`} style={{ aspectRatio: reel ? '9 / 16' : ch.aspect, ...(reel ? { maxWidth: 340, margin: '0 auto', width: '100%' } : {}), background: reel && vid ? '#000' : `repeating-linear-gradient(135deg,${tint[0]} 0 12px,${tint[1]} 12px 24px)` }}>
         {reel
-          ? (vid ? <ShortPlayer src={vid} thumb={vthumb} /> : <button type="button" className="ae-btn sm ph-btn" onClick={onToggleVisual}>🎬 {id === 'yt' ? 'Short' : 'Reel'} video · content suggestion</button>)
-          : img ? <PostImg src={img} /> : <button type="button" className="ae-btn sm ph-btn" onClick={onToggleVisual}>💡 Content suggestion</button>}
+          ? (vid ? <ShortPlayer src={vid} thumb={vthumb} /> : <span className="ph">🎬 {id === 'yt' ? 'Short' : 'Reel'} not created yet</span>)
+          : img ? <PostImg src={img} /> : <span className="ph">🖼 Image not created yet</span>}
         {reel && !vid && post.duration && <span style={{ position: 'absolute', right: 8, bottom: 8, background: 'rgba(0,0,0,.8)', color: '#fff', fontSize: 12, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>{post.duration}</span>}
       </div>
 
-      {showVisual && visualSlot}
 
       {id === 'fb' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', margin: '0 12px', padding: '6px 0', borderTop: '1px solid #e4e6eb', fontSize: 13.5, fontWeight: 600, color: '#65676b', textAlign: 'center' }}><span>Like</span><span>Comment</span><span>Share</span></div>}
       {id === 'ig' && <><div style={{ display: 'flex', gap: 16, padding: '10px 12px 4px', fontSize: 13, fontWeight: 700 }}><span>Like</span><span>Comment</span><span>Share</span><span style={{ marginLeft: 'auto' }}>Save</span></div><div style={{ padding: '4px 12px 14px', fontSize: 13.5, lineHeight: 1.45 }}><b>{handle}</b> <span style={{ whiteSpace: 'pre-wrap' }}>{text}</span><span style={{ display: 'block', marginTop: 6, color: '#00376b' }}>{post.tags}</span></div></>}
@@ -220,22 +282,28 @@ function pickEven(list, n) {
 
 /** Creates one week of posters and reels (as many as the plan includes), with a progress card. Runs when the customer asks, or right after a new calendar is made. */
 function AutoWeekRun({ groups, ready, pstat, week, genImage, genReel, setPostStates, toast, onDone }) {
-  const [prog, setProg] = useState(null);   // { done, total }
+  const [prog, setProg] = useState(null);   // { done, total, stopping }
   const running = useRef(false);
+  // Stop starts nothing new; what is already being made finishes and is saved (the AI cannot be called back, and its credit is used).
+  const stopRef = useRef(false);
   useEffect(() => {
     if (!ready || running.current || !pstat) return;
-    const nP = Math.max(0, pstat.poster_limit - pstat.posters_made), nR = Math.max(0, pstat.reel_limit - pstat.reels_made);
+    const pass = pstat.pass_remaining || {};
+    const nP = pstat.can_generate ? Math.max(0, pstat.poster_limit - pstat.posters_made) + (pass.poster || 0) : 0;
+    const nR = pstat.can_generate_reels ? Math.max(0, pstat.reel_limit - pstat.reels_made) + (pass.reel || 0) : 0;
     const posters = pickEven(groups.filter(g => !g.reel && !g.items.some(p => p.st.img)), nP);
     const reels = groups.filter(g => g.reel && !g.items.some(p => p.st.vid)).slice(0, nR);
     const total = posters.length + reels.length;
     if (!total) { if (onDone) onDone(); return; }
     running.current = true;
-    let done = 0, failed = 0, next = 0;
-    setProg({ done, total });
-    const tick = () => { done += 1; setProg({ done, total }); };
+    stopRef.current = false;
+    let done = 0, failed = 0, next = 0, started = reels.length;
+    setProg({ done, total, stopping: false, posters: posters.length, reels: reels.length });
+    const tick = () => { done += 1; setProg(p => ({ ...(p || {}), done, total: stopRef.current ? started : total })); };
     const posterWorker = async () => {
-      while (next < posters.length) {
+      while (next < posters.length && !stopRef.current) {
         const g = posters[next++];
+        started += 1;
         const url = await genImage(g.items[0], undefined, true);
         if (url) { const rest = g.items.slice(1); if (rest.length) setPostStates(Object.fromEntries(rest.map(q => [q.k, { img: url, v: 1 }]))); } else failed += 1;
         tick();
@@ -251,21 +319,26 @@ function AutoWeekRun({ groups, ready, pstat, week, genImage, genReel, setPostSta
     };
     Promise.all([posterWorker(), posterWorker(), posterWorker(), ...reels.map(g => reelWorker([g]))]).finally(() => {
       running.current = false; setProg(null); if (onDone) onDone();
+      if (stopRef.current) toast({ type: 'info', message: `Stopped. ${done - failed} created. You can create the rest of this week any time with Generate.` });
       if (failed) toast({ type: 'info', message: `${failed} item${failed > 1 ? 's' : ''} could not be created. Open those days and try again.` });
     });
     // eslint-disable-next-line
   }, [ready, week, pstat && pstat.posters_made, pstat && pstat.reels_made]);
   if (!prog) return null;
-  const pct = Math.round((prog.done / prog.total) * 100);
+  const pct = Math.round((prog.done / Math.max(1, prog.total)) * 100);
+  const stop = () => { stopRef.current = true; setProg(p => p && ({ ...p, stopping: true })); };
   return (
     <section className="ae-card ae-postprog" role="status" aria-live="polite" data-testid="poster-progress" style={{ padding: 18, gap: 10, position: 'sticky', top: 8, zIndex: 5, boxShadow: '0 8px 24px rgba(79,70,229,.14)' }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <div className="ae-dots"><i /><i /><i /></div>
-        <b style={{ fontSize: 15 }}>Creating this week's posters and reels</b>
+        <b style={{ fontSize: 15 }}>Creating this week's {[prog.posters && `${prog.posters} poster${prog.posters > 1 ? 's' : ''}`, prog.reels && `${prog.reels} reel${prog.reels > 1 ? 's' : ''}`].filter(Boolean).join(' and ')}</b>
         <span className="ae-note" style={{ marginLeft: 'auto' }}>{prog.done} of {prog.total} ready</span>
+        <button type="button" className="ae-btn sm" disabled={prog.stopping} onClick={stop} data-testid="stop-generating">{prog.stopping ? 'Stopping…' : 'Stop'}</button>
       </div>
       <div className="ae-bar" aria-hidden="true"><i style={{ width: Math.max(4, pct) + '%' }} /></div>
-      <span className="ae-note">Each poster has a heading, a subheading, your logo and contact details. They appear in the calendar as they finish, so you can keep working. Reels take a little longer.</span>
+      <span className="ae-note">{prog.stopping
+        ? 'Stopping: nothing new will start. The ones already being made will finish and be saved, so nothing is wasted.'
+        : 'Each poster has a heading, a subheading, your logo and contact details. They appear in the calendar as they finish, so you can keep working. Reels take a little longer. You can stop at any time.'}</span>
     </section>
   );
 }
@@ -285,7 +358,6 @@ function CalendarBlock({ t }) {
   const [working, setWorking] = useState({});
   const [editing, setEditing] = useState({});
   const [savingPost, setSavingPost] = useState({});
-  const [openVis, setOpenVis] = useState({});
   // Optional photos / heading / subheading chosen for each post's image or reel (not saved; the photos themselves are stored when uploaded)
   const [mediaOpts, setMediaOpts] = useState({});
   const updateMedia = (k) => (fn) => setMediaOpts(m => ({ ...m, [k]: fn(m[k] || EMPTY_MEDIA) }));
@@ -320,7 +392,7 @@ function CalendarBlock({ t }) {
   const data = content.social[key];
   const ranked = (saved.selected_prompts || []).filter(Boolean);
   const pw = planWeek(payPlan);
-  const planLine = pw ? `Every week has ${pw[0]} posters and ${pw[1]} reels on your plan.` : 'Every week has the posters and reels your plan includes.';
+  const planLine = pw ? `Every week has ${pw[0]} posters${pw[1] ? ` and ${pw[1]} reels` : ''} on your plan.` : 'Every week has the posters and reels your plan includes.';
   const monthEnd = addDays(start, MONTH_DAYS - 1);
   const todayWeek = Math.floor(dayDiff(today, start0) / 7);                      // weeks since the calendar began (0 = first week)
   const weekIn = weekSel != null ? weekSel : (cycle === currentCycle ? Math.min(3, Math.max(0, todayWeek - cycle * 4)) : 0);
@@ -337,9 +409,9 @@ function CalendarBlock({ t }) {
 
   const monthNav = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-      <button type="button" className="ae-btn sm" disabled={cycle <= 0} onClick={() => { setCycleAndWeek(cycle - 1); setSelKey(null); }}>‹ Previous month</button>
-      <b style={{ fontSize: 13 }}>Month {cycle + 1}{cycle === currentCycle ? ' · this month' : cycle > currentCycle ? ' · next month' : ''}</b>
-      <button type="button" className="ae-btn sm" disabled={cycle >= Math.min(23, currentCycle + 1)} onClick={() => { setCycleAndWeek(cycle + 1); setSelKey(null); }}>Next month ›</button>
+      <button type="button" className="ae-btn sm" disabled={cycle <= 0} onClick={() => { setCycleAndWeek(cycle - 1); setSelKey(null); }} aria-label="Previous month">‹ Previous</button>
+      <b className="ae-monthpill">{cycle === currentCycle ? 'This month' : cycle > currentCycle ? 'Next month' : 'Past month'}</b>
+      <button type="button" className="ae-btn sm" disabled={cycle >= Math.min(23, currentCycle + 1)} onClick={() => { setCycleAndWeek(cycle + 1); setSelKey(null); }} aria-label="Next month">Next ›</button>
     </div>
   );
 
@@ -365,7 +437,7 @@ function CalendarBlock({ t }) {
   if (!data) return busy['social|' + key]
     ? <Generating title="Writing your social media calendar" text="This takes a minute or two. Your posters are created right after." steps={CAL_STEPS} />
     : !ranked.length ? <><BrandKitGate /><RankFirst /></>
-    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. YouTube carries the 2 reels. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
+    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. On Growth and Scale, reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
 
   const brand = state.request.company_name || 'Your company';
   const handle = hostOf(state.request.url).split('.')[0] || 'yourcompany';
@@ -389,26 +461,27 @@ function CalendarBlock({ t }) {
   const groups = [...groupMap.values()].sort((x, y) => x.offset - y.offset);
   groups.forEach(g => { const f = g.items[0].post; g.title = (g.reel && f.title ? f.title : String(f.text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s/)[0]).slice(0, 90); });
   const todayOffset = dayDiff(today, start);
+  const hasMedia = (p) => (p.reel ? !!p.st.vid : !!p.st.img);
+  const reelsLocked = !acting && !!pstat && pstat.plan === 'starter';   // Starter: reels come with Growth and Scale
   const statusOf = (g) => {
-    const n = g.items.length, pub = g.items.filter(p => p.st.published), ap = g.items.filter(p => p.st.approved);
+    const n = g.items.length, pub = g.items.filter(p => p.st.published);
     if (pub.length === n) return { k: 'published', label: 'Published', color: '#047857', bg: '#ecfdf5', bd: '#34d399' };
     if (pub.length) return { k: 'partial', label: `Published on ${pub.length} of ${n}`, color: '#047857', bg: '#f0fdf4', bd: '#86efac' };
     if (g.items.some(p => p.st.needs_reconnect && !p.st.published)) return { k: 'waiting', label: 'Waiting for reconnect', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
     const sc = g.items.filter(p => p.st.sched_at && p.st.sched_id);
     if (sc.length) return { k: 'scheduled', label: sc.length === n ? 'Scheduled' : `Scheduled on ${sc.length} of ${n}`, color: '#1d4ed8', bg: '#eff6ff', bd: '#93c5fd' };
-    if (ap.length === n) return { k: 'approved', label: 'Approved · set a time', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
-    if (ap.length) return { k: 'approving', label: `Approved ${ap.length} of ${n}`, color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
-    return { k: 'draft', label: 'Needs approval', color: '#475569', bg: '#fff', bd: '#cbd5e1' };
+    if (g.items.some(hasMedia)) return { k: 'ready', label: 'Ready to schedule', color: '#6d28d9', bg: '#f5f3ff', bd: '#c4b5fd' };
+    if (g.reel && reelsLocked) return { k: 'todo', label: 'Growth & Scale only', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
+    return { k: 'todo', label: 'Not created yet', color: '#475569', bg: '#fff', bd: '#cbd5e1' };
   };
   const firstPub = (g) => g.items.filter(p => p.st.published && p.st.pub_at).map(p => p.st.pub_at).sort()[0];
   const dayCell = (iso) => fmtDate(new Date(iso), { day: 'numeric', month: 'short' });
-  const countBy = (keys) => groups.filter(g => keys.includes(statusOf(g).k)).length;
-  const nPublished = countBy(['published', 'partial']), nScheduled = countBy(['scheduled', 'waiting']), nApproved = countBy(['approved', 'approving']), nDraft = countBy(['draft']);
-  const defaultGroup = (cycle === currentCycle ? groups.find(g => g.offset >= todayOffset) : null) || groups[0];
-  const selGroup = groups.find(g => g.key === selKey) || defaultGroup;
+  // Only the chosen week is on screen, so the post shown below is one of that week's.
+  const inWeek = groups.filter(g => g.offset >= weekIn * 7 && g.offset < weekIn * 7 + 7);
+  const defaultGroup = (cycle === currentCycle ? inWeek.find(g => g.offset >= todayOffset) : null) || inWeek[0] || null;
+  const selGroup = inWeek.find(g => g.key === selKey) || defaultGroup;
   const selItem = selGroup ? (selGroup.items.find(p => p.c.id === channel) || selGroup.items[0]) : null;
   const ch = selItem ? selItem.c : CHANNELS[0];
-  const dayGrid = Array.from({ length: MONTH_DAYS }, (_, o) => ({ o, d: addDays(start, o), groups: groups.filter(g => g.offset === o && (calFilter === 'all' || g.items.some(p => p.c.id === calFilter))) }));
 
   const savePost = async (p, fields) => {
     setSavingPost(m => ({ ...m, [p.k]: true }));
@@ -464,12 +537,6 @@ function CalendarBlock({ t }) {
       if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not publish. Please try again.' });
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
   };
-  /** Approve only marks the content as approved. It never picks a time and never posts: a post goes out automatically only after
-   *  "Schedule post" (a date and time chosen by the person), or immediately with "Publish now". */
-  const approvePost = (p) => {
-    if (!p.st.sched_id && !p.st.published) { toast({ type: 'info', message: 'Schedule this post first (choose the date and time), then approve it.' }); return; }
-    setPostState(p.k, { approved: true });
-  };
   const dateValue = (d) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
   /** Schedule: the time of day (and the date, which starts at the day the calendar planned) is chosen by the person. One scheduled post per platform picked. */
   const schedulePost = async (p, date, time, picks) => {
@@ -508,7 +575,7 @@ function CalendarBlock({ t }) {
     try {
       if (p.st.sched_id) await pubApi.cancel(p.st.sched_id);
       setPostState(p.k, { approved: false, sched_at: '', sched_id: '' });
-      toast({ type: 'success', message: 'The schedule was cancelled and the post is no longer approved. Schedule it again to approve it.' });
+      toast({ type: 'success', message: 'The schedule was cancelled. The post will not go out until you schedule it again or publish it.' });
     } catch (e) {
       if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not cancel it. It may already have been posted.' });
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
@@ -601,16 +668,15 @@ function CalendarBlock({ t }) {
     } finally { setWorking(w => { const n = { ...w }; delete n[p.k]; return n; }); }
   };
 
-  const kindWord = (p) => (p.reel ? reelWord(p.c) : 'Poster');
   const pickDay = (g) => {
     setSelKey(g.key);
     if (!g.items.some(p => p.c.id === channel)) setChannel(g.items[0].c.id);
     setTimeout(() => { const el = document.getElementById('day-detail'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
   };
-  // The same core item appears on several channels. Its picture or video can be reused: a video fits everywhere,
-  // an image only where the picture shape is the same (so the logo and contact bar are not cropped).
+  // The same core item appears on several channels, and one picture or video can serve all of them (Generate Week already
+  // does this). Every platform accepts the poster's shape, so it is shown and posted whole, not cropped.
   const sameCore = (p) => (p.post.core == null ? [] : all.filter(q => q.post.core === p.post.core && q.k !== p.k));
-  const reusable = (p) => sameCore(p).filter(q => (p.reel ? !q.st.vid : (!q.st.img && q.c.aspect === p.c.aspect)));
+  const reusable = (p) => sameCore(p).filter(q => (p.reel ? !q.st.vid : !q.st.img));
   const reuseMedia = (p) => {
     const targets = reusable(p);
     if (!targets.length) return;
@@ -618,119 +684,198 @@ function CalendarBlock({ t }) {
     toast({ type: 'success', message: `Used on ${targets.map(q => q.c.name).join(', ')}.` });
   };
   const markPosted = (p) => setPostState(p.k, { approved: true, published: true, pub_at: new Date().toISOString() });
-  const hasMedia = (p) => (p.reel ? !!p.st.vid : !!p.st.img);
+  // Platforms of the same post that can be scheduled now: connected, with their image or video, not yet published.
+  const schedReady = (p) => {
+    const ok = (x) => !x.st.published && !(x.reel && (x.c.id === 'li' || x.c.id === 'gbp')) && hasMedia(x) && channelState(x.c, conn[x.c.platform], false).key === 'on';
+    const list = (groups.find(g => g.items.some(x => x.k === p.k)) || { items: [p] }).items.filter(ok);
+    return list.some(x => x.k === p.k) ? list : [p, ...list];
+  };
   const weekGroups = groups.filter(g => g.items[0].week === weekIn);
-  const weekFull = !!pstat && pstat.posters_made >= pstat.poster_limit && pstat.reels_made >= pstat.reel_limit;
   const startWeek = () => { if (!brandKit.complete) { toast({ type: 'info', message: 'Complete your Brand kit on the Dashboard first, so every poster carries your logo and contact details.' }); return; } setWantPosters(true); };
   const manualOnly = (p) => p.reel && (p.c.id === 'li' || p.c.id === 'gbp');
+
+  // What this week can still create: the plan's own numbers, plus a Starter Pass on a free account.
+  const passLeft = (pstat && pstat.pass_remaining) || null;
+  const nP = pstat && pstat.can_generate ? Math.max(0, pstat.poster_limit - pstat.posters_made) + ((passLeft && passLeft.poster) || 0) : 0;
+  const nR = pstat && pstat.can_generate_reels ? Math.max(0, pstat.reel_limit - pstat.reels_made) + ((passLeft && passLeft.reel) || 0) : 0;
+  const noGeneration = !acting && !!pstat && pstat.poster_limit === 0 && pstat.reel_limit === 0 && !passLeft;
+  const passUsed = !acting && !!passLeft && !nP && !nR && !(passLeft.poster || passLeft.reel);
+  const starterReels = !acting && !!pstat && pstat.plan === 'starter';
+  const lockedReels = reelsLocked ? weekGroups.filter(g => g.reel && !g.items.some(hasMedia)).length : 0;
+  const madeAny = !!pstat && (pstat.posters_made || pstat.reels_made);
+  const weekRange = `${fmtDate(weekStart, { day: 'numeric', month: 'short' })} – ${fmtDate(addDays(weekStart, 6), { day: 'numeric', month: 'short' })}`;
+  const cap = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : '');
+  const planNote = !pstat ? null : passLeft
+    ? <span className="ae-note">Your Starter Pass: {passLeft.poster || 0} poster and {passLeft.reel || 0} reel left.</span>
+    : pstat.plan
+      ? <span className="ae-note">Your {cap(pstat.plan)} plan: {plural(pstat.poster_limit, 'poster')}{pstat.reel_limit ? ` + ${plural(pstat.reel_limit, 'reel')}` : ''} a week. Made this week: {plural(pstat.posters_made, 'poster')}{pstat.reel_limit ? `, ${plural(pstat.reels_made, 'reel')}` : ''}.
+          {starterReels && <> {lockedReels ? `This week's ${lockedReels === 1 ? 'reel comes' : `${lockedReels} reels come`} with Growth and Scale, so they are not included.` : 'Reels come with Growth and Scale.'} <button type="button" className="ae-linkbtn" onClick={() => requirePayment('aeoSocial')}>Upgrade</button></>}</span>
+      : null;
+  const weekCounts = (list) => {
+    const c = { todo: 0, ready: 0, scheduled: 0, published: 0 };
+    list.forEach(g => { const k = statusOf(g).k; c[k === 'partial' ? 'published' : k === 'waiting' ? 'scheduled' : k] += 1; });
+    return c;
+  };
+  const wk = weekCounts(weekGroups);
+  const weekBadge = (w) => {
+    const c = weekCounts(groups.filter(g => g.items[0].week === w)), total = c.todo + c.ready + c.scheduled + c.published;
+    if (!total) return '';
+    if (c.scheduled + c.published === total) return '✓ All set';
+    if (c.todo === total) return 'Not created yet';
+    return `${c.scheduled + c.published} of ${total} set`;
+  };
+  const weekDays = Array.from({ length: 7 }, (_, j) => {
+    const o = weekIn * 7 + j;
+    return { o, d: addDays(start, o), groups: groups.filter(g => g.offset === o && (calFilter === 'all' || g.items.some(p => p.c.id === calFilter))) };
+  });
+  const tileTime = (g) => {
+    const fp = firstPub(g);
+    if (fp) return timeOfDate(fp);
+    const sc = g.items.filter(p => p.st.sched_at && !p.st.published).map(p => p.st.sched_at).sort()[0];
+    return sc ? timeOfDate(sc) : fmtTime(suggestedTime(g.reel));
+  };
+  // What the calendar was written from. New calendars are built from the prompts chosen with Rank Me High (the server keeps the
+  // first 80 characters of each); older ones were built from short keywords.
+  const builtFrom = data.keywords || saved.calendar_keywords || [];
+  const fullPrompt = (k) => (saved.selected_prompts || []).find(p => String(p).toLowerCase().startsWith(String(k).toLowerCase())) || k;
+  const builtFromPrompts = builtFrom.length > 0 && builtFrom.every(k => fullPrompt(k) !== k || /\?\s*$/.test(k) || String(k).trim().split(/\s+/).length >= 6);
+  const itemState = (p) => (p.st.published ? `● Published ${fmtWhen(p.st.pub_at)}` : p.st.sched_at && p.st.sched_id ? `🗓 ${fmtWhen(p.st.sched_at)}` : hasMedia(p) ? 'Ready to schedule' : 'Not created yet');
 
   return (
     <>
       <div ref={brandRef}><BrandKitGate /></div>
+      <CompanyPhotos compact />
       <AutoWeekRun groups={weekGroups} week={absWeek} pstat={pstat} ready={wantPosters && !!brandKit.complete && !!data && savedLoaded && !!pstat && (pstat.can_generate || pstat.can_generate_reels)} onDone={() => { setWantPosters(false); refreshPstat(); }} genImage={genImage} genReel={genShort} setPostStates={setPostStates} toast={toast} />
       <section className="ae-card ae-calcard">
         <div className="ae-calhead">
-          <div className="ae-col"><span className="ae-eyebrow p">Social media calendar</span><h2 className="lg">{fmtDate(start, { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, MONTH_DAYS - 1), { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div>
+          <div className="ae-col" style={{ gap: 4 }}><span className="ae-eyebrow p">Social media calendar</span><h2 className="lg">{fmtDate(start, { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, MONTH_DAYS - 1), { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div>
           {monthNav}
         </div>
         {groups.some(g => g.items.some(p => p.st.needs_reconnect && !p.st.published)) && (
-          <div className="ae-note" role="status" style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: 8, padding: '8px 12px', margin: '0 0 8px' }}>
+          <div className="ae-note" role="status" style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: 8, padding: '8px 12px' }}>
             {groups.flatMap(g => g.items).find(p => p.st.needs_reconnect && !p.st.published)?.st.conn_warning || 'A connection needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.'}
           </div>
         )}
-        <div className="ae-calstats">
-          <span className="ae-stat"><i style={{ background: '#34d399' }} /><b>{nPublished}</b> published</span>
-          <span className="ae-stat"><i style={{ background: '#60a5fa' }} /><b>{nScheduled}</b> scheduled</span>
-          <span className="ae-stat"><i style={{ background: '#fcd34d' }} /><b>{nApproved}</b> approved, no time set</span>
-          <span className="ae-stat"><i style={{ background: '#cbd5e1' }} /><b>{nDraft}</b> need approval</span>
-          <span className="ae-note" style={{ marginLeft: 'auto' }}>{groups.length} posts this month · each goes to every platform that carries it</span>
-          <span className="ae-note" data-testid="schedule-note" style={{ flexBasis: '100%', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: 8, padding: '8px 12px' }}><b>Schedule first, then approve.</b> A post can only be approved after you choose its date and time with <b>Schedule</b>, and it then posts automatically at that time. Or use <b>Publish now</b> to post straight away.</span>
+        <ol className="ae-howto" data-testid="schedule-note" aria-label="How it works">
+          <li><span><b>Generate</b> the week's posters and reels in one go.</span></li>
+          <li><span><b>Check</b> each post: the caption, hashtags and image.</span></li>
+          <li><span><b>Schedule</b> a time or <b>Publish now</b>. Scheduled posts go out automatically.</span></li>
+        </ol>
+
+        <div className="ae-weeks" role="tablist" aria-label="Week">
+          {[0, 1, 2, 3].map(w => (
+            <button key={w} type="button" role="tab" aria-selected={weekIn === w} className={weekIn === w ? 'on' : ''} onClick={() => { setWeekSel(w); setSelKey(null); }}>
+              <span>Week {w + 1}</span>
+              <small>{fmtDate(addDays(start, w * 7), { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, w * 7 + 6), { day: 'numeric', month: 'short' })}</small>
+              {weekBadge(w) && <em className={weekBadge(w).startsWith('✓') ? 'done' : ''}>{weekBadge(w)}</em>}
+            </button>
+          ))}
         </div>
-        <CompanyPhotos compact />
-        <div data-testid="poster-action" style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '12px 0' }}>
-          <div className="ae-weeks" role="tablist" aria-label="Week">
-            {[0, 1, 2, 3].map(w => (
-              <button key={w} type="button" role="tab" aria-selected={weekIn === w} className={weekIn === w ? 'on' : ''} onClick={() => setWeekSel(w)}>
-                Week {w + 1}<small>{fmtDate(addDays(start, w * 7), { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, w * 7 + 6), { day: 'numeric', month: 'short' })}</small>
-              </button>
-            ))}
-          </div>
-          {pstat && (
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              {pstat.needs_payment
-                ? <button type="button" className="ae-btn primary" data-testid="gen-posters" onClick={() => requirePayment('aeoSocial')}>Upgrade to continue</button>
-                : <button type="button" className="ae-btn primary" data-testid="gen-posters" disabled={weekFull || wantPosters || (!pstat.can_generate && !pstat.can_generate_reels)} onClick={startWeek}>
-                    {weekFull ? `Week ${weekIn + 1} created` : wantPosters ? 'Generating…' : (pstat.posters_made || pstat.reels_made) ? 'Generate the rest of this week' : 'Generate posters & reels'}
-                  </button>}
-              <span className="ae-note" data-testid="week-note">
-                {pstat.needs_payment || (!pstat.can_generate && !pstat.can_generate_reels && !weekFull)
-                  ? pstat.reason
-                  : weekFull
-                    ? <>Next generation: <b>{nextDateText}</b></>
-                    : <>Your {pstat.plan ? pstat.plan.charAt(0).toUpperCase() + pstat.plan.slice(1) : 'free'} plan: {pstat.poster_limit} poster{pstat.poster_limit > 1 ? 's' : ''} and {pstat.reel_limit} reel{pstat.reel_limit > 1 ? 's' : ''} this week. Made so far: {pstat.posters_made} poster{pstat.posters_made === 1 ? '' : 's'}, {pstat.reels_made} reel{pstat.reels_made === 1 ? '' : 's'}.</>}
-              </span>
+
+        <div className="ae-wkstats" data-testid="week-stats">
+          <span><i className="s-todo" /><b>{wk.todo}</b> not created yet</span>
+          <span><i className="s-ready" /><b>{wk.ready}</b> ready to schedule</span>
+          <span><i className="s-sched" /><b>{wk.scheduled}</b> scheduled</span>
+          <span><i className="s-pub" /><b>{wk.published}</b> published</span>
+          {lockedReels > 0 && <span className="ae-note">{lockedReels === 1 ? '1 of these is a reel' : `${lockedReels} of these are reels`}, which come with Growth and Scale.</span>}
+        </div>
+
+        <div className="ae-genbox" data-testid="poster-action">
+          {noGeneration || passUsed ? (
+            <>
+              <div className="ae-genbox-t">
+                <b>{passUsed ? 'Your Starter Pass poster and reel are used' : 'Posters and reels are created on paid plans'}</b>
+                <span>{passUsed ? 'Choose a plan to create posters and reels every week.' : 'You can see your calendar and the content suggestion for each post. Choose a plan to create the posters and reels and post them.'}</span>
+              </div>
+              <button type="button" className="ae-btn primary" data-testid="gen-posters" onClick={() => requirePayment('aeoSocial')}>See plans</button>
+            </>
+          ) : pstat && pstat.needs_payment ? (
+            <>
+              <div className="ae-genbox-t"><b>Week {weekIn + 1}</b><span>{pstat.reason}</span></div>
+              <button type="button" className="ae-btn primary" data-testid="gen-posters" onClick={() => requirePayment('aeoSocial')}>Upgrade to continue</button>
+            </>
+          ) : pstat && nP + nR > 0 ? (
+            <>
+              <div className="ae-genbox-t">
+                <b>{madeAny ? `Generate the rest of Week ${weekIn + 1} in one go` : `Generate all of Week ${weekIn + 1} in one go`}</b>
+                <span data-testid="week-note">One click creates {plural(nP, madeAny ? 'more poster' : 'poster')}{nR ? ` and ${plural(nR, madeAny ? 'more reel' : 'reel')}` : ''} for {weekRange}. It takes a few minutes, and each one appears in the calendar as soon as it is ready.</span>
+                {planNote}
+              </div>
+              <button type="button" className="ae-btn primary" data-testid="gen-posters" disabled={wantPosters} onClick={startWeek}>{wantPosters ? 'Generating…' : `Generate Week ${weekIn + 1}`}</button>
+            </>
+          ) : !pstat ? (
+            <div className="ae-genbox-t"><b>Week {weekIn + 1}</b><span>Checking what this week can create…</span></div>
+          ) : pstat ? (
+            <div className="ae-genbox-t">
+              <b>{madeAny ? `Week ${weekIn + 1} is created ✓` : `Week ${weekIn + 1}`}</b>
+              <span data-testid="week-note">{pstat.reason || (madeAny ? `The next week's posters and reels can be created from ${nextDateText}.` : '')}</span>
+              {planNote}
             </div>
-          )}
+          ) : null}
         </div>
-        <div className="ae-calfilter" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px' }}>
+
+        <div className="ae-calfilter" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="ae-note">Show:</span>
           {[{ id: 'all', name: 'All platforms' }, ...CHANNELS.map(c => ({ id: c.id, name: c.id === 'yt' ? 'YouTube Shorts' : c.name }))].map(o => {
-            const n = o.id === 'all' ? groups.length : groups.filter(g => g.items.some(p => p.c.id === o.id)).length;
+            const n = o.id === 'all' ? weekGroups.length : weekGroups.filter(g => g.items.some(p => p.c.id === o.id)).length;
             return <button key={o.id} type="button" className={`ae-btn sm${calFilter === o.id ? ' good' : ''}`} onClick={() => { setCalFilter(o.id); if (o.id !== 'all') setChannel(o.id); }}>{o.name} · {n}</button>;
           })}
         </div>
-        <details className="ae-kwdet">
-          <summary>Keywords this calendar is built around{(data.keywords || saved.calendar_keywords || []).length ? ` · ${(data.keywords || saved.calendar_keywords || []).length}` : ''}</summary>
-          <div className="ae-col" style={{ gap: 8, padding: '12px 14px', background: '#f8f8fd', border: '1px solid var(--ae-line2)', borderRadius: 12 }}>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {(data.keywords || saved.calendar_keywords || []).map(k => <span key={k} className="ae-pill" style={{ background: '#eef0ff', color: '#3730a3' }}>{k}</span>)}
-            </div>
-            <span className="ae-note">These are the keywords you ranked. Your calendar is created once a month, so a new one can be created after {fmtDate(monthEnd, { day: 'numeric', month: 'long' })}.
-              {' '}<a role="link" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setPage('aeoPrompts')}>Change the keywords you rank</a></span>
-          </div>
-        </details>
-        <div className="ae-cal2">
-          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => <span key={d} className="ae-cal2-h">{d}</span>)}
-          {dayGrid.map(({ o, d, groups: gs }) => (
+
+        <div className="ae-cal2 ae-cal-week" data-testid="week-grid">
+          {weekDays.map(({ o, d, groups: gs }) => (
             <div key={o} className={`ae-day${gs.length ? '' : ' empty'}${o === todayOffset ? ' today' : ''}`}>
-              <span className="ae-day-n">{o === 0 || d.getDate() === 1 ? fmtDate(d, { day: 'numeric', month: 'short' }) : d.getDate()}<span className="ae-day-wk"> · {fmtDate(d, { weekday: 'short' })}</span>{o === todayOffset ? <em> today</em> : null}</span>
+              <span className="ae-day-n"><span className="ae-day-wd">{fmtDate(d, { weekday: 'short' })}</span> {fmtDate(d, { day: 'numeric', month: 'short' })}{o === todayOffset ? <em> · today</em> : null}</span>
               {gs.map(g => {
                 const sx = statusOf(g), fp = firstPub(g);
                 return (
                   <button key={g.key} type="button" className={`ae-tile${selGroup && selGroup.key === g.key ? ' sel' : ''}`} style={{ background: sx.bg, borderColor: sx.bd }} onClick={() => pickDay(g)}
-                    title={g.items.map(p => `${p.c.name}: ${p.st.published ? `published ${fmtWhen(p.st.pub_at)}` : p.st.approved ? 'approved' : 'needs approval'}`).join('\n')}>
-                    <span className="ae-tile-kind">{g.reel ? '🎬 Reel' : '🖼 Poster'}</span>
+                    title={g.items.map(p => `${p.c.name}: ${itemState(p)}`).join('\n')} data-testid="cal-tile">
+                    <span className="ae-tile-kind">{g.reel ? '🎬 Reel' : '🖼 Poster'}<em>{tileTime(g)}</em></span>
                     <span className="ae-tile-title">{g.title}</span>
-                    <span className="ae-tile-st" style={{ color: sx.color }}>{fp ? `● Published ${dayCell(fp)}` : sx.k === 'scheduled' ? `🗓 ${fmtWhen(g.items.filter(p => p.st.sched_at && !p.st.published).map(p => p.st.sched_at).sort()[0])}` : sx.label}</span>
+                    <span className="ae-tile-st" style={{ color: sx.color }}>{fp ? `● Published ${dayCell(fp)}` : sx.label}</span>
                     <span className="ae-dots">{g.items.map(p => (
-                      <span key={p.k} className="ae-dot" style={p.st.published ? { background: '#059669', color: '#fff' } : p.st.approved ? { background: p.c.fg, color: '#fff' } : { background: p.c.bg, color: p.c.fg }}>{p.st.published ? '✓' : p.c.abbr}</span>))}</span>
+                      <span key={p.k} className="ae-dot" style={p.st.published ? { background: '#059669', color: '#fff' } : (p.st.sched_id || hasMedia(p)) ? { background: p.c.fg, color: '#fff' } : { background: p.c.bg, color: p.c.fg }}>{p.st.published ? '✓' : p.c.abbr}</span>))}</span>
                   </button>
                 );
               })}
+              {!gs.length && <span className="ae-day-none">No post</span>}
             </div>
           ))}
         </div>
         <div className="ae-legend2">
-          <span><i style={{ background: '#fff', border: '1.5px solid #cbd5e1' }} />Needs approval</span>
-          <span><i style={{ background: '#eff6ff', border: '1.5px solid #93c5fd' }} />Scheduled: posts automatically at the time you set</span>
-          <span><i style={{ background: '#fffbeb', border: '1.5px solid #fcd34d' }} />Approved, no time set: will not post until you schedule it</span>
-          <span><i style={{ background: '#ecfdf5', border: '1.5px solid #34d399' }} />Published, with the date</span>
-          <span>Round badges show the platforms. A ✓ means it is published there.</span>
+          <span><i style={{ background: '#fff', border: '1.5px solid #cbd5e1' }} />Not created yet</span>
+          <span><i style={{ background: '#f5f3ff', border: '1.5px solid #c4b5fd' }} />Ready to schedule</span>
+          <span><i style={{ background: '#eff6ff', border: '1.5px solid #93c5fd' }} />Scheduled: posts automatically</span>
+          <span><i style={{ background: '#ecfdf5', border: '1.5px solid #34d399' }} />Published</span>
+          <span>Times are suggested posting times in your time zone. Nothing is posted until you schedule it or publish it.</span>
         </div>
-        {data.limited && <PreviewBanner what="You get one poster and one reel, the same on every channel (YouTube: the reel). Paid plans include a full month: every week, 3 posters and 2 reels on each channel (YouTube: 2 reels), for as many months as you like." />}
+        <details className="ae-kwdet" data-testid="built-from">
+          <summary>{builtFromPrompts ? 'Prompts this calendar is built from' : 'Keywords this calendar is built around'}{builtFrom.length ? ` · ${builtFrom.length}` : ''}</summary>
+          <div className="ae-col" style={{ gap: 8, padding: '12px 14px', background: '#f8f8fd', border: '1px solid var(--ae-line2)', borderRadius: 12 }}>
+            {builtFromPrompts
+              ? <ol className="ae-cal-prompts">{builtFrom.map(k => <li key={k}>{fullPrompt(k)}</li>)}</ol>
+              : <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {builtFrom.map(k => <span key={k} className="ae-pill" style={{ background: '#eef0ff', color: '#3730a3' }}>{k}</span>)}
+                </div>}
+            <span className="ae-note">
+              {builtFromPrompts
+                ? `These are the prompts you chose with Rank Me High. Your calendar is created once a month, so the next one can be created after ${fmtDate(monthEnd, { day: 'numeric', month: 'long' })}, from the prompts you have selected then.`
+                : `This calendar was made from these keywords. From your next calendar (after ${fmtDate(monthEnd, { day: 'numeric', month: 'long' })}), it is built from the prompts you choose with Rank Me High.`}
+              {' '}<button type="button" className="ae-linkbtn" onClick={() => setPage('aeoPrompts')}>Change your prompts</button></span>
+          </div>
+        </details>
+        {data.limited && <PreviewBanner what="On the free plan you can see your calendar and the content suggestion for each post. Posters, reels, scheduling and publishing come with a paid plan." />}
       </section>
 
       {selGroup && (
       <section className="ae-card" id="day-detail" style={{ gap: 14 }}>
         <div className="ae-calhead">
           <div className="ae-col" style={{ gap: 4 }}>
-            <span className="ae-eyebrow p">{selGroup.reel ? '🎬 Reel' : '🖼 Poster'} · {fmtDate(selGroup.d, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            <span className="ae-eyebrow p">{selGroup.reel ? '🎬 Reel' : '🖼 Poster'} · {fmtDate(selGroup.d, { weekday: 'long', day: 'numeric', month: 'long' })} · {tileTime(selGroup)}</span>
             <h2>{selGroup.title}</h2>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className="ae-pill" style={{ background: statusOf(selGroup).bg, color: statusOf(selGroup).color, border: `1px solid ${statusOf(selGroup).bd}`, fontWeight: 800 }}>{firstPub(selGroup) ? `● Published ${dayCell(firstPub(selGroup))}` : statusOf(selGroup).label}</span>
-            <button className="ae-btn good sm" disabled={!selGroup.items.every(p => p.st.published || p.st.sched_id)} title={selGroup.items.every(p => p.st.published || p.st.sched_id) ? undefined : 'Schedule each platform first, then approve.'} onClick={() => setPostStates(Object.fromEntries(selGroup.items.map(p => [p.k, { approved: true }])))}>Approve on all platforms</button>
-          </div>
+          <span className="ae-pill" style={{ background: statusOf(selGroup).bg, color: statusOf(selGroup).color, border: `1px solid ${statusOf(selGroup).bd}`, fontWeight: 800, padding: '5px 12px' }}>{firstPub(selGroup) ? `● Published ${dayCell(firstPub(selGroup))}` : statusOf(selGroup).label}</span>
         </div>
         <div className="ae-plats">
           {selGroup.items.map(p => {
@@ -740,8 +885,7 @@ function CalendarBlock({ t }) {
                 <span className="ae-ico" style={{ background: p.c.bg, color: p.c.fg }}>{p.c.abbr}</span>
                 <span className="ae-col" style={{ alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
                   <b style={{ fontSize: 13 }}>{p.c.name}</b>
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: p.st.published ? '#047857' : p.st.approved ? '#1d4ed8' : '#64748b' }}>
-                    {p.st.published ? `● Published ${fmtWhen(p.st.pub_at)}` : p.st.sched_at ? `🗓 ${fmtWhen(p.st.sched_at)}` : p.st.approved ? 'Approved · set a time' : 'Needs approval'}</span>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: p.st.published ? '#047857' : p.st.sched_id ? '#1d4ed8' : hasMedia(p) ? '#6d28d9' : '#64748b' }}>{itemState(p)}</span>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: cs.color }}>{cs.label}</span>
                 </span>
               </button>
@@ -755,8 +899,8 @@ function CalendarBlock({ t }) {
             <button className="ae-btn sm" style={{ marginLeft: 10 }} data-testid="admin-connect-toggle" onClick={() => setShowLink(v => !v)}>{showLink ? 'Hide' : 'Connect for them'}</button></div>;
           const prog = cs.key === 'progress';
           return <div className="ae-note" style={{ background: '#f3f4ff', border: '1px solid #dcdcf7', color: '#3730a3', padding: '10px 14px', borderRadius: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span>{prog ? <><b>{ch.name} is in progress.</b> We are finishing this connection. You can write, edit and approve now, and we will publish once it is ready.</>
-              : <><b>Connect your {ch.name} account</b> to publish this post. You can approve it in the meantime.</>}</span>
+            <span>{prog ? <><b>{ch.name} is in progress.</b> We are finishing this connection. You can prepare the post now, and we will publish once it is ready.</>
+              : <><b>Connect your {ch.name} account</b> to schedule or publish this post. You can prepare it in the meantime.</>}</span>
             <button className="ae-btn sm" onClick={() => setShowLink(v => !v)}>{showLink ? 'Hide' : prog ? 'Try again' : 'Connect account'}</button></div>; })()}
         {showLink && <SocialChannelsCard />}
       </section>
@@ -764,86 +908,109 @@ function CalendarBlock({ t }) {
 
       <section className="ae-feed">
         {(selItem ? [selItem] : []).map(p => {
-          const ap = !!p.st.approved, w = working[p.k], isPub = !!p.st.published;
+          const w = working[p.k], isPub = !!p.st.published, has = hasMedia(p);
+          const scheduled = !isPub && !!p.st.sched_id && !!p.st.sched_at;
           const lateDay = isPub && p.st.pub_at && dayDiff(new Date(p.st.pub_at), p.d) !== 0;
+          const connOn = channelState(p.c, conn[p.c.platform], false).key === 'on';
+          const freeLocked = !acting && !!data.limited;
+          const word = reelWord(p.c);
+          const lockGen = noGeneration ? 'Posters and reels are created on paid plans.' : (starterReels && p.reel) ? 'Reels come with the Growth and Scale plans.' : '';
+          const why = isPub || manualOnly(p) ? ''
+            : !has ? (p.reel ? `Create or upload the ${word} first.` : 'Create or upload the image first. Every poster needs one.')
+            : freeLocked ? 'Scheduling and publishing come with a paid plan.'
+            : !connOn ? (acting ? (channelState(p.c, conn[p.c.platform], false).key === 'reconnect' ? `The customer's ${p.c.name} connection has expired. They need to reconnect it from their own sign-in.` : `The customer has not connected ${p.c.name}. They connect it from their own sign-in, then Schedule and Publish now turn on here.`) : `Connect your ${p.c.name} account (above) to schedule or publish.`)
+            : '';
           return (
-            <div key={p.k} id={`post-${p.k}`} className={`ae-post ${ap ? 'ok' : ''}`}>
-              <div className="ae-post-bar"><span style={{ color: '#4a4966' }}>{p.reel ? `🎬 ${reelWord(p.c)}` : '🖼 Poster'} · {fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })} · {p.st.sched_at && !isPub ? `🗓 ${fmtWhen(p.st.sched_at)}` : isPub ? 'Published' : 'No time set'}</span><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{p.st.team && <span className="ae-pill" style={{ fontSize: 11, background: '#e0f2fe', color: '#075985' }}>{p.st.team === 'verified' ? 'Verified by our team' : 'Updated by our team'}</span>}<span style={{ color: isPub ? '#047857' : ap ? '#047857' : '#b45309' }}>{isPub ? '● Posted' : ap ? 'Approved' : 'Awaiting your approval'}</span></span></div>
-              <PostPreview ch={p.c} post={p.post} reel={p.reel} short={fmtDate(p.d, { day: 'numeric', month: 'short' })} brand={brand} handle={handle} img={p.st.img} vid={p.st.vid} vthumb={p.st.vthumb} v={p.st.v || 0} i={p.i}
-                showVisual={!!openVis[p.k]} onToggleVisual={() => setOpenVis(o => ({ ...o, [p.k]: !o[p.k] }))}
-                visualSlot={<VisualBrief post={p.post} fallback={visualOf(p.post, brand)} hasImg={hasMedia(p)} working={w} video={p.reel} word={reelWord(p.c)}
-                  onSave={(v) => savePost(p, { visual: v })}
-                  onRegen={async (v) => { if (v !== (p.post.visual || visualOf(p.post, brand)).trim()) { if (!(await savePost(p, { visual: v }))) return; } p.reel ? genShort(p, v) : genImage(p, v); }} />} />
-              {sameCore(p).length > 0 && <div className="ae-note" style={{ padding: '8px 16px', borderTop: '1px solid var(--ae-line2)' }}>Same content on {sameCore(p).map(q => q.c.name).join(', ')}. Only the caption, hashtags and format change for each platform.</div>}
-              {isPub && <div style={{ padding: '8px 16px', background: '#ecfdf5', borderTop: '1px solid #a7f3d0', color: '#065f46', fontSize: 13, fontWeight: 700 }}>
-                ● Published on {fmtWhen(p.st.pub_at)}{lateDay ? ` (it was planned for ${fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })})` : ''}</div>}
-              {!isPub && p.st.sched_id && p.st.sched_at && <div data-testid="sched-banner" style={{ padding: '8px 16px', background: '#eff6ff', borderTop: '1px solid #bfdbfe', color: '#1e40af', fontSize: 13, fontWeight: 700, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                🗓 Scheduled for {p.c.name} on {fmtWhen(p.st.sched_at)}. It will be posted automatically.
-                <button className="ae-linkbtn" disabled={!!w} onClick={() => cancelSchedule(p)}>Cancel schedule</button></div>}
-              {sched && sched.k === p.k && <div data-testid="sched-form" style={{ padding: '12px 16px', background: '#f8fafc', borderTop: '1px solid var(--ae-line2)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>Post to</span>
-                {(selGroup ? selGroup.items : [p]).filter(x => !x.st.published && !manualOnly(x)).map(x => {
-                  const on = channelState(x.c, conn[x.c.platform], false).key === 'on' && hasMedia(x);
-                  return <label key={x.k} style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 13, opacity: on ? 1 : .5 }} title={on ? '' : `${x.c.name} is not connected, or has no ${x.reel ? 'video' : 'image'} yet`}>
-                    <input type="checkbox" disabled={!on} checked={on && (sched.picks || []).includes(x.k)} onChange={e => setSched(sc => ({ ...sc, picks: e.target.checked ? [...(sc.picks || []), x.k] : (sc.picks || []).filter(k => k !== x.k) }))} /> {x.c.name}</label>;
-                })}
-                <span style={{ fontSize: 13, fontWeight: 700 }}>on</span>
-                <input type="date" className="ae-input" style={{ width: 'auto' }} value={sched.date} min={dateValue(new Date())} onChange={e => setSched(sc => ({ ...sc, date: e.target.value }))} data-testid="sched-date" aria-label="Date to post" />
-                <span style={{ fontSize: 13, fontWeight: 700 }}>at</span>
-                <input type="time" className="ae-input" style={{ width: 'auto' }} value={sched.time} onChange={e => setSched(sc => ({ ...sc, time: e.target.value }))} data-testid="sched-when" aria-label="Time to post" />
-                <span className="ae-note" style={{ fontSize: 12 }}>Your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Choose the time: none is set for you.</span>
-                <button className="ae-btn sm" style={{ fontWeight: 800, background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' }} disabled={!!w || !sched.date || !sched.time || !(sched.picks || []).length} onClick={() => schedulePost(p, sched.date, sched.time, sched.picks)} data-testid="sched-confirm">Confirm schedule</button>
-                <button className="ae-btn sm" onClick={() => setSched(null)}>Cancel</button></div>}
-              {!isPub && ap && !p.st.sched_at && <div data-testid="sched-hint" style={{ padding: '8px 16px', background: '#fffbeb', borderTop: '1px solid #fcd34d', color: '#92400e', fontSize: 13, fontWeight: 600 }}>
-                Approved, but no posting time is set (an older approval). {acting ? 'To have it posted to the customer\'s account automatically, choose a time with “Schedule”.' : 'To have it posted to your account automatically, choose a time with “Schedule”.'} Until then it will not be posted. You can also use “Publish now”.</div>}
-              {editing[p.k] && <PostEditForm ch={p.c} post={p.post} reel={p.reel} saving={!!savingPost[p.k]}
-                onCancel={() => setEditing(m => ({ ...m, [p.k]: false }))}
-                onSave={async (d) => { if (await savePost(p, d)) setEditing(m => ({ ...m, [p.k]: false })); }} />}
-              <MediaOptions key={`mo-${p.k}`} kind={p.reel ? 'reel' : 'image'} value={mediaOpts[p.k]} update={updateMedia(p.k)} disabled={!!w} defaultOpen={!hasMedia(p)} />
-              <div className="ae-post-actions">
-                <button className="ae-btn sm" style={{ fontWeight: 700 }} onClick={() => setEditing(m => ({ ...m, [p.k]: !m[p.k] }))}>{editing[p.k] ? 'Close editor' : '✎ Edit post'}</button>
-                {p.reel ? <>
-                  <span className="ae-eyebrow" style={{ letterSpacing: '.06em' }}>{reelWord(p.c)} video</span>
-                  <button className="ae-btn sm" style={{ fontWeight: 700 }} onClick={() => setOpenVis(o => ({ ...o, [p.k]: !o[p.k] }))}>{openVis[p.k] ? 'Hide suggestion' : '💡 Content suggestion'}</button>
-                  <button className="ae-btn sm" style={{ fontWeight: 700, ...(p.st.vid ? {} : { borderColor: '#4f46e5', background: '#eef0ff', color: '#3730a3' }) }} disabled={!!w} onClick={() => genShort(p)}>{w === 'vid' ? `Creating your ${reelWord(p.c)}… (a few minutes)` : p.st.vid ? `Regenerate ${reelWord(p.c)}` : `🎬 Generate ${reelWord(p.c)} video`}</button>
-                  <label className="ae-btn sm" style={{ fontWeight: 700, cursor: 'pointer' }}>{w === 'upv' ? 'Uploading…' : `Upload your own ${reelWord(p.c)}`}<input type="file" accept="video/mp4,video/quicktime,video/webm,video/*" style={{ display: 'none' }} disabled={!!w} onChange={e => { uploadShort(p, e.target.files && e.target.files[0]); e.target.value = ''; }} /></label>
-                  {p.st.vid && <button className="ae-btn sm" style={{ fontWeight: 700 }} disabled={w === 'dl'} onClick={() => downloadShort(p)}>{w === 'dl' ? 'Preparing…' : '⬇ Download'}</button>}
-                  {p.st.vid && <button className="ae-linkbtn" onClick={() => setPostState(p.k, { vid: '', vthumb: '' })}>Remove video</button>}
-                </> : <>
-                <span className="ae-eyebrow" style={{ letterSpacing: '.06em' }}>Image</span>
-                <button className="ae-btn sm" style={{ fontWeight: 700 }} onClick={() => setOpenVis(o => ({ ...o, [p.k]: !o[p.k] }))}>{openVis[p.k] ? 'Hide suggestion' : '💡 Content suggestion'}</button>
-                <button className="ae-btn sm" style={{ fontWeight: 700, ...(p.st.img ? {} : { borderColor: '#4f46e5', background: '#eef0ff', color: '#3730a3' }) }} disabled={!!w || !!p.st.img} title={p.st.img ? 'This poster already has an image' : undefined} data-testid="gen-image" onClick={() => genImage(p)}>{w === 'ai' ? 'Generating…' : 'Generate Image'}</button>
-                <label className="ae-btn sm" style={{ fontWeight: 700, cursor: 'pointer' }}>{w === 'up' ? 'Uploading…' : 'Upload your own'}<input type="file" accept="image/*" style={{ display: 'none' }} disabled={!!w} onChange={e => { upload(p, e.target.files && e.target.files[0]); e.target.value = ''; }} /></label>
-                {p.st.img && <button className="ae-btn sm" style={{ fontWeight: 700 }} disabled={w === 'dl'} onClick={() => downloadPostImage(p)}>{w === 'dl' ? 'Preparing…' : '⬇ Download'}</button>}
-                {p.st.img && <button className="ae-linkbtn" onClick={() => setPostState(p.k, { img: '' })}>Remove image</button>}
-                </>}
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {hasMedia(p) && reusable(p).length > 0 && <button className="ae-btn sm" style={{ fontWeight: 700 }} title={`Use this ${p.reel ? 'video' : 'image'} on ${reusable(p).map(q => q.c.name).join(', ')}`} onClick={() => reuseMedia(p)}>↔ Use on {reusable(p).length} other platform{reusable(p).length > 1 ? 's' : ''}</button>}
-                  {confirmPub === p.k
-                    ? <><span className="ae-note" style={{ fontSize: 12.5 }}>Post to {p.c.name} now?</span>
-                        <button className="ae-btn sm" style={{ fontWeight: 800, background: '#4f46e5', color: '#fff', borderColor: '#4f46e5' }} onClick={() => publishNow(p)}>Yes, publish</button>
-                        <button className="ae-btn sm" onClick={() => setConfirmPub(null)}>Cancel</button></>
-                    : manualOnly(p)
-                      ? <button className="ae-btn sm" style={{ fontWeight: 800 }} disabled={!!w || !p.st.vid} title={`${p.c.name} does not accept reels from other apps. Download the reel, post it there, then mark it as posted here.`} onClick={() => markPosted(p)}>{isPub ? '↻ Posted again today' : '✓ I posted this myself'}</button>
-                      : <>
-                        {!isPub && !manualOnly(p) && <button className="ae-btn sm" style={{ fontWeight: 800 }} data-testid="sched-open"
-                          disabled={!!w || !hasMedia(p) || (!acting && !!data.limited) || channelState(p.c, conn[p.c.platform], false).key !== 'on'}
-                          title={!hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.') : channelState(p.c, conn[p.c.platform], false).key !== 'on' ? (!acting && data.limited) ? 'Scheduling is available on paid plans.' : `${acting ? 'This customer has' : 'You have'} not connected ${p.c.name}.` : `Schedule this post for a time you choose`}
-                          onClick={() => setSched({ k: p.k, date: dateValue(p.d.getTime() < Date.now() ? new Date() : p.d), time: '', picks: [p.k] })}>{w === 'sched' ? 'Working…' : p.st.sched_id ? '🗓 Reschedule' : '🗓 Schedule'}</button>}
-                        <button className="ae-btn sm" style={{ fontWeight: 800 }} data-testid="publish-now" disabled={!!w || !hasMedia(p) || (!acting && !!data.limited) || (acting && channelState(p.c, conn[p.c.platform], false).key !== 'on')}
-                          title={(!acting && data.limited) ? 'Publishing is available on paid plans.' : !hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.') : (acting && channelState(p.c, conn[p.c.platform], false).key !== 'on') ? `This customer has not connected ${p.c.name}.` : `Post this to ${p.c.name} right now`}
-                          onClick={() => setConfirmPub(p.k)}>{w === 'pub' ? 'Publishing…' : isPub ? '↻ Publish again' : '🚀 Publish now'}</button></>}
-                  <button className="ae-btn good" disabled={!ap && !p.st.sched_id && !isPub} title={!ap && !p.st.sched_id && !isPub ? 'Schedule this post first (choose the date and time), then approve it.' : undefined} data-testid="approve" style={{ fontWeight: 800, padding: '8px 16px', background: ap ? '#ecfdf5' : '#10b981', color: ap ? '#047857' : '#fff', opacity: !ap && !p.st.sched_id && !isPub ? .5 : 1 }} onClick={() => { if (!ap) approvePost(p); else { setPostState(p.k, { approved: false }); if (p.st.sched_id) cancelSchedule(p); } }}>{ap ? 'Approved ✓' : (!p.st.sched_id && !isPub) ? 'Schedule first to approve' : 'Approve'}</button>
-                </span>
+            <div key={p.k} id={`post-${p.k}`} className={`ae-pc${isPub ? ' is-pub' : scheduled ? ' is-sched' : ''}`} data-testid="post-card">
+              <div className="ae-pc-head">
+                <span>{p.reel ? `🎬 ${word}` : '🖼 Poster'} · {p.c.name} · {fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })} · {scheduled ? fmtWhen(p.st.sched_at) : isPub ? 'Published' : `suggested ${fmtTime(suggestedTime(p.reel))}`}</span>
+                {p.st.team && <span className="ae-pill" style={{ fontSize: 11, background: '#e0f2fe', color: '#075985' }}>{p.st.team === 'verified' ? 'Verified by our team' : 'Updated by our team'}</span>}
               </div>
-              {acting && !manualOnly(p) && !isPub && (() => {
-                const k = channelState(p.c, conn[p.c.platform], false).key;
-                const why = !hasMedia(p) ? (p.reel ? `Create or upload a ${reelWord(p.c)} first.` : 'Add an image first. Every poster needs one.')
-                  : k === 'reconnect' ? `The customer's ${p.c.name} connection has expired. They need to reconnect it from their own sign-in.`
-                  : k !== 'on' ? `The customer has not connected ${p.c.name}. They connect it from their own sign-in (Social Media Calendar → connect), then Publish now and Schedule turn on here.` : '';
-                return why ? <div className="ae-note" data-testid="why-disabled" style={{ padding: '0 16px 12px', color: '#92400e', fontWeight: 600 }}>Why Publish now and Schedule are off: {why}</div> : null;
-              })()}
-              {manualOnly(p) && <div className="ae-note" style={{ padding: '0 16px 12px' }}>{p.c.name} does not accept reels from other apps. Download the reel, post it there, then tap “I posted this myself” so the calendar shows the date and time.</div>}
+              <div className="ae-pc-body">
+                <div className="ae-pc-preview">
+                  <PostPreview ch={p.c} post={p.post} reel={p.reel} short={fmtDate(p.d, { day: 'numeric', month: 'short' })} brand={brand} handle={handle} img={p.st.img} vid={p.st.vid} vthumb={p.st.vthumb} v={p.st.v || 0} i={p.i} />
+                  {sameCore(p).length > 0 && <span className="ae-note">Same content on {sameCore(p).map(q => q.c.name).join(', ')}. Only the caption, hashtags and format change for each platform.</span>}
+                </div>
+                <div className="ae-pc-steps">
+                  <div className="ae-step">
+                    <div className="ae-step-h"><span className="n">1</span><b>Caption &amp; hashtags</b></div>
+                    {editing[p.k]
+                      ? <PostEditForm ch={p.c} post={p.post} reel={p.reel} saving={!!savingPost[p.k]}
+                          onCancel={() => setEditing(m => ({ ...m, [p.k]: false }))}
+                          onSave={async (d) => { if (await savePost(p, d)) setEditing(m => ({ ...m, [p.k]: false })); }} />
+                      : <div className="ae-step-body">
+                          <p className="ae-step-cap">{String(p.post.text || '').slice(0, 220)}{String(p.post.text || '').length > 220 ? '…' : ''}</p>
+                          {p.post.tags && <span className="ae-step-tags">{p.post.tags}</span>}
+                          <div className="ae-step-btns"><button type="button" className="ae-btn sm" data-testid="edit-caption" onClick={() => setEditing(m => ({ ...m, [p.k]: true }))}>✎ Edit caption &amp; hashtags</button></div>
+                        </div>}
+                  </div>
+
+                  <div className="ae-step">
+                    <div className="ae-step-h"><span className="n">2</span><b>{p.reel ? `${word} video` : 'Image'}</b></div>
+                    <MediaStep key={`ms-${p.k}`} p={p} word={word} fallback={visualOf(p.post, brand)} has={has} working={w}
+                      locked={!!lockGen} lockText={lockGen} lockButton={noGeneration ? 'See plans' : 'Upgrade'} onUnlock={() => requirePayment('aeoSocial')}
+                      allowUpload={!noGeneration}
+                      onSaveBrief={(v) => savePost(p, { visual: v })}
+                      onGenerate={(v) => (p.reel ? genShort(p, v) : genImage(p, v))}
+                      onUpload={(f) => (p.reel ? uploadShort(p, f) : upload(p, f))}
+                      onDownload={() => (p.reel ? downloadShort(p) : downloadPostImage(p))}
+                      extra={reusable(p).length > 0 && <button type="button" className="ae-btn sm" title={`Use this ${p.reel ? 'video' : 'image'} on ${reusable(p).map(q => q.c.name).join(', ')}`} onClick={() => reuseMedia(p)} data-testid="reuse-all">↔ Use on all platforms ({reusable(p).map(q => q.c.name).join(', ')})</button>}
+                      media={<MediaOptions key={`mo-${p.k}`} kind={p.reel ? 'reel' : 'image'} value={mediaOpts[p.k]} update={updateMedia(p.k)} disabled={!!w} defaultOpen={false} />} />
+                  </div>
+
+                  <div className="ae-step">
+                    <div className="ae-step-h"><span className="n">3</span><b>Post it</b></div>
+                    <div className="ae-step-body">
+                      {isPub
+                        ? <span className="ae-step-ok">● Published on {fmtWhen(p.st.pub_at)}{lateDay ? ` (planned for ${fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })})` : ''}</span>
+                        : scheduled
+                          ? <span className="ae-step-sched" data-testid="sched-banner">🗓 Scheduled for {fmtWhen(p.st.sched_at)} on {p.c.name}. It will be posted automatically. <button type="button" className="ae-linkbtn" disabled={!!w} onClick={() => cancelSchedule(p)}>Cancel schedule</button></span>
+                          : <span className="ae-note">Not scheduled yet. Suggested: {fmtDate(p.d, { weekday: 'short', day: 'numeric', month: 'short' })} at {fmtTime(suggestedTime(p.reel))}.</span>}
+                      {!isPub && !scheduled && p.st.approved && <span className="ae-note" data-testid="sched-hint">Approved earlier, but no posting time is set. Choose a time with Schedule, or use Publish now.</span>}
+                      {sched && sched.k === p.k ? (
+                        <div className="ae-sched" data-testid="sched-form">
+                          <div className="ae-sched-row">
+                            <span className="ae-sched-l">Post to <span className="ae-note" style={{ fontWeight: 600 }}>(the same post, at the same time, on every platform you tick)</span></span>
+                            <div className="ae-sched-plats">
+                              {(selGroup ? selGroup.items : [p]).filter(x => !x.st.published && !manualOnly(x)).map(x => {
+                                const on = channelState(x.c, conn[x.c.platform], false).key === 'on' && hasMedia(x);
+                                const picked = on && (sched.picks || []).includes(x.k);
+                                return <label key={x.k} className={`ae-chip${picked ? ' on' : ''}${on ? '' : ' off'}`} title={on ? '' : `${x.c.name} is not connected, or has no ${x.reel ? 'video' : 'image'} yet`}>
+                                  <input type="checkbox" disabled={!on} checked={picked} onChange={e => setSched(sc => ({ ...sc, picks: e.target.checked ? [...(sc.picks || []), x.k] : (sc.picks || []).filter(k => k !== x.k) }))} /> {x.c.name}</label>;
+                              })}
+                            </div>
+                          </div>
+                          <div className="ae-sched-row">
+                            <label className="ae-sched-f"><span className="ae-sched-l">Date</span><input type="date" className="ae-input" value={sched.date} min={dateValue(new Date())} onChange={e => setSched(sc => ({ ...sc, date: e.target.value }))} data-testid="sched-date" /></label>
+                            <label className="ae-sched-f"><span className="ae-sched-l">Time</span><input type="time" className="ae-input" value={sched.time} onChange={e => setSched(sc => ({ ...sc, time: e.target.value }))} data-testid="sched-when" /></label>
+                            <span className="ae-note">Your time zone: {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+                          </div>
+                          <div className="ae-step-btns">
+                            <button type="button" className="ae-btn primary sm" disabled={!!w || !sched.date || !sched.time || !(sched.picks || []).length} onClick={() => schedulePost(p, sched.date, sched.time, sched.picks)} data-testid="sched-confirm">{w === 'sched' ? 'Scheduling…' : 'Confirm schedule'}</button>
+                            <button type="button" className="ae-btn sm" onClick={() => setSched(null)}>Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ae-step-btns">
+                          {confirmPub === p.k ? <>
+                            <span className="ae-note">Post to {p.c.name} now?</span>
+                            <button type="button" className="ae-btn primary sm" onClick={() => publishNow(p)}>Yes, publish</button>
+                            <button type="button" className="ae-btn sm" onClick={() => setConfirmPub(null)}>Cancel</button>
+                          </> : manualOnly(p)
+                            ? <button type="button" className="ae-btn sm" disabled={!!w || !p.st.vid} title={`${p.c.name} does not accept reels from other apps. Download the reel, post it there, then mark it as posted here.`} onClick={() => markPosted(p)}>{isPub ? '↻ Posted again today' : '✓ I posted this myself'}</button>
+                            : <>
+                              {!isPub && <button type="button" className="ae-btn primary sm" data-testid="sched-open" disabled={!!w || !has || freeLocked || !connOn}
+                                onClick={() => setSched({ k: p.k, date: dateValue(p.d.getTime() < Date.now() ? new Date() : p.d), time: scheduled ? new Date(p.st.sched_at).toTimeString().slice(0, 5) : suggestedTime(p.reel), picks: schedReady(p).map(x => x.k) })}>{w === 'sched' ? 'Working…' : scheduled ? '🗓 Change time' : '🗓 Schedule'}</button>}
+                              <button type="button" className="ae-btn sm" data-testid="publish-now" disabled={!!w || !has || freeLocked || (acting && !connOn)} onClick={() => setConfirmPub(p.k)}>{w === 'pub' ? 'Publishing…' : isPub ? '↻ Publish again' : '🚀 Publish now'}</button>
+                            </>}
+                        </div>
+                      )}
+                      {why && <span className="ae-note ae-why" data-testid="why-disabled">{why}</span>}
+                      {manualOnly(p) && <span className="ae-note">{p.c.name} does not accept reels from other apps. Download the reel, post it there, then tap “I posted this myself” so the calendar shows the date and time.</span>}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           );
         })}

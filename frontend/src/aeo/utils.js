@@ -106,13 +106,13 @@ export function calendarStart(now = new Date()) {
   d.setDate(d.getDate() + add);
   return d;
 }
-// The weekly rhythm: each channel posts on these weekdays (0 = Monday). 3 posters + 2 reels a week; YouTube posts 2 reels.
+// The weekly rhythm: each channel posts on these weekdays (0 = Monday). Posters per the plan, plus 2 reels on Growth and Scale (YouTube: the reels).
 export const CALENDAR_PROMPT = 'Social media calendar';   // the calendar is built from keywords, not from one prompt
 export const SLOT_DAYS = { fb: [0, 1, 2, 4, 5], ig: [1, 2, 3, 5, 6], li: [0, 1, 2, 3, 4], gbp: [0, 2, 3, 4, 5], yt: [1, 4] };
 export const WEEK_DAYS = 7;
 export const MONTH_DAYS = 28;
-// Posters and reels a plan includes each week: [posters, reels]. Free accounts get a one-poster, one-reel preview.
-export const PLAN_WEEK = { starter: [3, 2], growth: [5, 2], scale: [7, 2] };
+// Posters and reels a plan includes each week: [posters, reels]. Free accounts create none (a Starter Pass adds 1 poster + 1 reel).
+export const PLAN_WEEK = { starter: [3, 0], growth: [5, 2], scale: [7, 2] };   // posters, reels a week (Starter: no reels)
 export const planWeek = (plan) => PLAN_WEEK[String(plan || '').toLowerCase()] || null;
 export const isReel = (c, post) => c.id === 'yt' || post?.kind === 'reel';
 export const reelWord = (c) => (c.id === 'yt' ? 'Short' : 'Reel');

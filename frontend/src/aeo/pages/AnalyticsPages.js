@@ -93,15 +93,15 @@ function FirstRun() {
 function SocialCard({ soc, onManage }) {
   const { setPage } = useApp();
   const { saved } = useAeo();
-  const approved = Object.values(saved.post_state || {}).filter(s => s && s.approved && !s.published).length;
+  const scheduled = Object.values(saved.post_state || {}).filter(s => s && s.sched_id && !s.published).length;
   const on = soc.channels.filter(c => c.key === 'connected').length;
   return (
     <section className="dv-card" aria-labelledby="dv-soc-h" data-print-card data-testid="social-card">
       <div className="dv-row-t dv-shd" style={{ flexWrap: 'wrap', gap: '14px 24px' }}>
         <div className="dv-col" style={{ gap: 6, flex: '1 1 360px' }}>
           <h2 id="dv-soc-h" className="dv-h2 lg dv-soc-h">Your social media<span className={`dv-chip-s${on ? ' ok' : ''}`}>{on} of {soc.channels.length} connected</span></h2>
-          <p className="dv-sub" style={{ margin: 0, maxWidth: '64ch' }}>Connect your accounts once. Each week we make posters and reels for you. You approve them, and we publish them for you.</p>
-          {approved > 0 && <span className="dv-sub"><b style={{ color: '#14132b' }}>{approved} post{approved === 1 ? '' : 's'} approved</b> · <button type="button" className="dv-link sm dv-nopr" style={{ fontSize: 14 }} onClick={() => { setPage('aeoCalendar'); window.scrollTo(0, 0); }}>Open the calendar to publish</button></span>}
+          <p className="dv-sub" style={{ margin: 0, maxWidth: '64ch' }}>Connect your accounts once. Each week we make posters and reels for you. You check them, then schedule them or publish them straight away.</p>
+          {scheduled > 0 && <span className="dv-sub"><b style={{ color: '#14132b' }}>{scheduled} post{scheduled === 1 ? '' : 's'} scheduled to go out</b> · <button type="button" className="dv-link sm dv-nopr" style={{ fontSize: 14 }} onClick={() => { setPage('aeoCalendar'); window.scrollTo(0, 0); }}>Open the calendar</button></span>}
         </div>
         <div className="dv-nopr dv-social-act">
           <button type="button" className="dv-link" onClick={onManage} data-testid="manage-btn">Manage accounts</button>

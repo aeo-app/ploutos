@@ -2,7 +2,8 @@
 services/poster_weeks.py - posters and reels are created one week at a time
 ===========================================================================
 A customer's calendar is made of 4-week months (month 1 starts on `calendar_start`); this module works in weeks, counted from that date
-(week 0, 1, 2 ...). What a week may hold depends on the plan (core/plan_limits): Starter 3 posters + 2 reels, Growth 5 + 2, Scale 7 + 2.
+(week 0, 1, 2 ...). What a week may hold depends on the plan (core/plan_limits): Starter 3 posters (no reels), Growth 5 + 2, Scale 7 + 2.
+A free account creates none; a Starter Pass covers 1 poster and 1 reel.
 
   * the current week: posters and reels can be created until the plan's numbers are reached;
   * the very first week of a calendar can be created right away (the calendar starts on the next Monday);
@@ -103,7 +104,7 @@ def status(user_id: str, week: int | None = None) -> dict:
     start = week_start(user_id, week)
     nxt = start + timedelta(days=7)
     code, reason = _gate(user_id, week)
-    # A Starter Pass adds one poster and one reel on top of the free allowance, and works past the first month.
+    # A Starter Pass adds one poster and one reel (a free account has none of its own), and works past the first month.
     prec = starter_pass.active_pass(user_id)
     pr = starter_pass.remaining(prec) if prec else {}
     pass_poster = bool(pr.get("poster")) and code in ("", "pay")
@@ -143,6 +144,10 @@ def _check(user_id: str, day_date: str, acting: bool, field: str, limit_idx: int
     if len(made) >= limit:
         if starter_pass.can_use(user_id, kind):
             return      # the Starter Pass covers one more
+        if limit == 0:
+            raise_if_lapsed(user_id)
+            raise payment_required(user_id, "Reels come with the Growth and Scale plans. Upgrade to create reels." if kind == "reel" and plan_id_of(user_id)
+                                   else "Posters and reels are created on paid plans. Choose a plan to create them.")
         raise HTTPException(status_code=409, detail=f"Your plan includes {limit} {noun}s a week and they are all created. Your next generation will be available on {_fmt(nxt)}.")
 
 
