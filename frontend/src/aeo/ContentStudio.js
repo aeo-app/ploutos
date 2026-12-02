@@ -34,7 +34,7 @@ function leftText(a) {
 function lockedText(a) {
   if (a.plan === 'free') return 'Your free plan includes content for 1 prompt, and you have used it. Choose a plan to create content for more prompts.';
   if (a.plan === 'starter_pass') return `Your Starter Pass includes content for ${a.limit} prompts, and they are all used. Choose a plan to create more.`;
-  if (a.plan === 'starter') return `Your Starter plan includes content for ${a.limit} prompts a month. Upgrade to Growth for 20 a month, or create more from ${fmtDay(a.resets_on)}.`;
+  if (a.plan === 'starter') return `Your Starter plan includes content for ${a.limit} prompts a month. Upgrade to Growth for 15 a month, or create more from ${fmtDay(a.resets_on)}.`;
   return `You have used this month's content for ${a.limit} prompts. You can create more from ${fmtDay(a.resets_on)}.`;
 }
 

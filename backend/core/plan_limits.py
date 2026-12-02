@@ -9,13 +9,17 @@ Posters and reels are created one week at a time, and the numbers depend on the 
 
 A customer without a paid plan gets the free preview (1 poster, 1 reel). A paid account whose plan is not recorded counts as Starter.
 
-Content Strategy content (one per prompt) has its own limits:
+Content Strategy content (one per prompt) and blogs are limited by how many prompts they cover:
 
-    Free          1 prompt, once
-    Starter Pass  5 prompts, once
-    Starter       5 prompts a month
-    Growth        20 prompts a month
-    Scale         20 prompts a month
+                  Content              Blogs
+    Free          1 prompt, once       paid plans only
+    Starter Pass  5 prompts, once      1 blog (the pass)
+    Starter       5 prompts a month    5 prompts a month
+    Growth        15 prompts a month   15 prompts a month
+    Scale         15 prompts a month   15 prompts a month
+
+A prompt counts once a month however many of its blogs are written. Blogs written before these limits existed, and
+work our team does for a customer, are not counted.
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ logger = logging.getLogger(__name__)
 PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 2), "growth": (5, 2), "scale": (7, 2)}
 FREE_WEEKLY = (1, 1)
 
-MONTHLY_CONTENT: dict[str, int] = {"starter": 5, "growth": 20, "scale": 20}
+MONTHLY_PROMPTS: dict[str, int] = {"starter": 5, "growth": 15, "scale": 15}
 FREE_CONTENT = 1
 PASS_CONTENT = 5
 
@@ -63,6 +67,11 @@ def _ts(value: str) -> datetime | None:
         return None
 
 
+def _month(now: datetime) -> tuple[datetime, str]:
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return start, (start + timedelta(days=32)).replace(day=1).date().isoformat()
+
+
 def content_allowance(user_id: str, made_at: list[str], now: datetime | None = None) -> dict:
     """How many more prompts this account can get Content Strategy content for.
     `made_at` holds the creation times of the content the customer generated (our team's work is not counted)."""
@@ -71,10 +80,9 @@ def content_allowance(user_id: str, made_at: list[str], now: datetime | None = N
     now = now or datetime.now(timezone.utc)
     pid = plan_id_of(user_id)
     if pid:
-        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        start, resets_on = _month(now)
         used = sum(1 for t in made_at if (d := _ts(t)) and d >= start)
-        limit, period = MONTHLY_CONTENT[pid], "month"
-        resets_on = (start + timedelta(days=32)).replace(day=1).date().isoformat()
+        limit, period = MONTHLY_PROMPTS[pid], "month"
         plan = pid
     else:
         plan, limit = ("starter_pass", PASS_CONTENT) if starter_pass.active_pass(user_id) else ("free", FREE_CONTENT)
@@ -82,3 +90,16 @@ def content_allowance(user_id: str, made_at: list[str], now: datetime | None = N
     left = max(0, limit - used)
     return {"plan": plan, "limit": limit, "used": used, "left": left, "period": period,
             "resets_on": resets_on, "can_generate": left > 0}
+
+
+def blog_allowance(user_id: str, blogs: list[tuple[str, str]], now: datetime | None = None) -> dict | None:
+    """How many prompts a subscriber can still get blogs for this month; None without a subscription (free and the
+    Starter Pass are handled by the paywall). `blogs` holds (prompt, created_at) for the blogs the customer wrote."""
+    pid = plan_id_of(user_id)
+    if not pid:
+        return None
+    start, resets_on = _month(now or datetime.now(timezone.utc))
+    prompts = sorted({str(p).strip().lower() for p, t in blogs if str(p).strip() and (d := _ts(t)) and d >= start})
+    limit = MONTHLY_PROMPTS[pid]
+    return {"plan": pid, "limit": limit, "used": len(prompts), "left": max(0, limit - len(prompts)),
+            "resets_on": resets_on, "prompts": prompts}

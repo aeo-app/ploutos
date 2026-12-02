@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 
 from core.security import get_current_user_id, get_real_user_id, require_paid_access
-from core.plan_limits import content_allowance, weekly_limits
+from core.plan_limits import blog_allowance, content_allowance, weekly_limits
 from core.paywall import paywall_guard, payment_required, raise_if_lapsed, subscription_state
 from core import starter_pass
 from services.aeo_service import _drop_vendor
@@ -50,7 +50,7 @@ from db import (
 from db.dynamo import normalize_domain
 from models.aeo_models import (
     AeoPillarAssetRequest, AeoPillarAsset, SiteStyleRequest, SiteStyleResponse,
-    AeoPromptContent, AeoPromptContentList, AeoPromptContentRequest, AeoPromptContentResult, ContentAllowance,
+    AeoPromptContent, AeoPromptContentList, AeoPromptContentRequest, AeoPromptContentResult, ContentAllowance, BlogAllowance,
     CALENDAR_PROMPT,
     BlogTopicIdea,
     AeoBlogDraftRequest,
@@ -384,21 +384,55 @@ def seo_pages(keyword: str = Query(..., min_length=2, max_length=120), user_id: 
     return {"pages": [a for _, a in out]}
 
 
+def _blog_allowance(user_id: str, acting: bool = False) -> Optional[BlogAllowance]:
+    blogs = [(d.get("prompt", ""), d.get("created_at", "")) for c in list_aeo_content(user_id)
+             if c.get("kind") == "blog" and not (d := c.get("data") or {}).get("by_team")]
+    a = blog_allowance(user_id, blogs)
+    if a is None:
+        return None
+    return BlogAllowance(**a, can_write_new=acting or a["left"] > 0)
+
+
+def _blog_limit_error(a: BlogAllowance) -> HTTPException:
+    when = datetime.fromisoformat(a.resets_on).strftime("%d %b %Y") if a.resets_on else "next month"
+    if a.plan == "starter":
+        return HTTPException(status_code=402, detail=f"Your Starter plan includes blogs for {a.limit} prompts a month. Upgrade to Growth for 15 a month, or write more from {when}.")
+    return HTTPException(status_code=429, detail=f"You have used this month's blogs for {a.limit} prompts. You can write more from {when}.")
+
+
+@router.get("/blog-allowance", response_model=Optional[BlogAllowance], summary="Prompts a subscriber can still get blogs for this month (null without a subscription)")
+def blog_allowance_view(user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
+    return _blog_allowance(user_id, acting)
+
+
 @router.post("/blog-draft", response_model=AeoBlogDraftResponse, summary="Draft one blog topic")
-def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user_id)):
+def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     _enforce_domain(user_id, req.url, req.company_name)
-    saved = get_aeo_content(user_id, "blog", f"{req.prompt}|{req.title}")
+    key = f"{req.prompt}|{req.title}"
+    saved = get_aeo_content(user_id, "blog", key)
     if req.only_saved and not saved:
         raise HTTPException(status_code=404, detail="This blog has not been written yet.")
-    # Reading an existing draft (including one written by our team) is free; generating a new one is paid.
-    spend = None if saved else _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
-    out = _cached_or_generate(
-        user_id, "blog", f"{req.prompt}|{req.title}", req.refresh and not _pass_only(user_id), AeoBlogDraftResponse,
-        lambda t: generate_aeo_blog_draft(req, usage_tracker=t),
-    )
-    if spend:
-        starter_pass.consume(user_id, spend)
-    return out
+    refresh = req.refresh and not _pass_only(user_id)
+
+    def write(t, made_at):
+        return generate_aeo_blog_draft(req, usage_tracker=t).model_copy(update={"created_at": made_at, "by_team": acting})
+
+    if saved and not refresh:
+        # Reading an existing draft (including one written by our team) is free.
+        return _cached_or_generate(user_id, "blog", key, False, AeoBlogDraftResponse, lambda t: write(t, saved.get("created_at", "")))
+    with _content_lock(user_id):
+        saved = get_aeo_content(user_id, "blog", key)
+        spend = None
+        if not saved:
+            spend = _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
+            a = None if acting else _blog_allowance(user_id)
+            if a and req.prompt.strip().lower() not in a.prompts and not a.can_write_new:
+                raise _blog_limit_error(a)
+        made_at = (saved or {}).get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        out = _cached_or_generate(user_id, "blog", key, refresh, AeoBlogDraftResponse, lambda t: write(t, made_at))
+        if spend:
+            starter_pass.consume(user_id, spend)
+        return out
 
 
 @router.post("/strategy/page", summary="Write a full website page from the template the customer picked")
@@ -491,7 +525,7 @@ def _content_limit_error(user_id: str, a: ContentAllowance) -> HTTPException:
         return payment_required(user_id, f"Your Starter Pass includes content for {a.limit} prompts and they are all used. Choose a plan to create more.")
     when = datetime.fromisoformat(a.resets_on).strftime("%d %b %Y") if a.resets_on else "next month"
     if a.plan == "starter":
-        return HTTPException(status_code=402, detail=f"Your Starter plan includes content for {a.limit} prompts a month. Upgrade to Growth for 20 a month, or create more from {when}.")
+        return HTTPException(status_code=402, detail=f"Your Starter plan includes content for {a.limit} prompts a month. Upgrade to Growth for 15 a month, or create more from {when}.")
     return HTTPException(status_code=429, detail=f"You have used this month's content for {a.limit} prompts. You can create more from {when}.")
 
 
