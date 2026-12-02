@@ -84,6 +84,8 @@ export const aeoApi = {
   // Content Strategy: ready-to-use content, one per prompt, and how many more the plan allows
   contents:    () => call("GET", "/content"),
   makeContent: (req) => call("POST", "/content", req),
+  // Blogs: how many prompts a subscriber can still get blogs for this month (null without a subscription)
+  blogAllowance: () => call("GET", "/blog-allowance"),
   editBlog:    (req) => call("PUT", "/blog-draft", req),
   socialPosts: (req) => call("POST", "/social-posts", req),
   siteChecks:  (url) => call("POST", "/site-checks", { url }),

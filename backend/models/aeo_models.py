@@ -234,6 +234,18 @@ class AeoBlogDraftResponse(BaseModel):
     sections: list[BlogSection]
     cached: bool = False
     team: str = ""                   # "" | "edited" | "verified" — set when our team has worked on it
+    created_at: str = ""             # when it was written; counts toward the plan's prompts that month
+    by_team: bool = False            # written by our team acting as the customer: not counted
+
+
+class BlogAllowance(BaseModel):
+    plan: Literal["starter", "growth", "scale"]
+    limit: int                       # prompts a month that can get blogs
+    used: int
+    left: int
+    resets_on: str = ""
+    prompts: list[str] = Field(default_factory=list)   # lower-cased prompts that already have a blog this month
+    can_write_new: bool = True       # a blog for a prompt not in `prompts` is allowed
 
 
 # ── Social posts for a prompt ────────────────────────────────────────────────

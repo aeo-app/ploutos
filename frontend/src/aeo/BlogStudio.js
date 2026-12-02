@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { aeoApi } from '../api/aeoApi';
 import { useApp } from '../context/AppContext';
 import { useAeo } from './AeoContext';
 import { exportMarkdown, exportPdf, exportWord } from './blogExport';
@@ -11,6 +12,12 @@ const keyOf = (p) => String(p || '').trim().toLowerCase();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const readMins = (words) => Math.max(1, Math.ceil((words || 1000) / 230));
 const draftKey = (prompt, title) => `${prompt}|${title}`;
+const PLAN_NAME = { starter: 'Starter', growth: 'Growth', scale: 'Scale' };
+const fmtDay = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return isNaN(d) ? 'next month' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+const allowText = (a) => `${PLAN_NAME[a.plan] || 'Your'} plan: blogs for ${a.limit} prompts a month · ${a.used} of ${a.limit} used this month · resets ${fmtDay(a.resets_on)}`;
 const ORIGIN_NOTE = {
   pending: 'Team review requested. Our team will check and edit this blog for you.',
   verified: 'Checked and finalised by our team.',
@@ -223,9 +230,12 @@ function BlogDoc({ b, draft, prompt, onSave, onApprove, onRequest }) {
 }
 
 /* ── A topic that has no blog yet ── */
-function WritePanel({ b, prompt, limited, busy, onWrite }) {
+function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
   const { requirePayment } = useApp();
   if (busy) return <Working title={`Writing “${b.title}”`} text="A complete, ready-to-publish blog. This takes about a minute." />;
+  // Subscribers get blogs for a set number of prompts a month; a prompt that already has a blog this month uses no new one.
+  const counted = !!allow && allow.prompts.includes(keyOf(prompt));
+  const full = !!allow && !counted && !allow.can_write_new;
   return (
     <div className="ae-bs-write" data-testid="blog-write">
       <span className="ae-bs-type">{b.type}</span>
@@ -237,8 +247,18 @@ function WritePanel({ b, prompt, limited, busy, onWrite }) {
           <span>Blog topics are free. Writing the full blog is part of a paid plan.</span>
           <button type="button" className="ae-btn primary" onClick={() => requirePayment('aeoBlog')}>See plans</button>
         </div>
+      ) : full ? (
+        <div className="ae-cs-lock" data-testid="blog-limit">
+          <span>{allow.plan === 'starter'
+            ? `Your Starter plan includes blogs for ${allow.limit} prompts a month, and they are used. Upgrade to Growth for 15 a month, or write more from ${fmtDay(allow.resets_on)}.`
+            : `You have used this month's blogs for ${allow.limit} prompts. You can write more from ${fmtDay(allow.resets_on)}.`}</span>
+          {allow.plan === 'starter' && <button type="button" className="ae-btn primary" onClick={() => requirePayment('aeoBlog')}>See plans</button>}
+        </div>
       ) : (
-        <div><button type="button" className="ae-btn primary" onClick={onWrite} data-testid="write-blog">Write this blog</button></div>
+        <div className="ae-bs-tools">
+          <button type="button" className="ae-btn primary" onClick={onWrite} data-testid="write-blog">Write this blog</button>
+          {allow && <span className="ae-note">{counted ? 'This prompt already has a blog this month, so this one uses no extra prompt.' : `This uses 1 of your ${allow.limit} prompts for this month (${allow.used} used, ${allow.left} left).`}</span>}
+        </div>
       )}
     </div>
   );
@@ -249,6 +269,9 @@ export function BlogStudio({ t }) {
   const { toast } = useApp();
   const [selTitle, setSelTitle] = useState({});
   const [openFailed, setOpenFailed] = useState({});
+  const [allow, setAllow] = useState(null);
+  const loadAllow = useCallback(() => aeoApi.blogAllowance().then(a => setAllow(a || null)).catch(() => {}), []);
+  useEffect(() => { loadAllow(); }, [loadAllow]);
   const readerRef = useRef(null);
   const prompt = t.active;
 
@@ -309,7 +332,7 @@ export function BlogStudio({ t }) {
   const write = async (b) => {
     if (data?.limited) return null;
     const d = await loadBlogDraft(prompt, b);
-    if (d) setBlogState(b.k, { drafted: true });
+    if (d) { setBlogState(b.k, { drafted: true }); loadAllow(); }
     return d;
   };
   const pickTopic = (b) => {
@@ -335,6 +358,7 @@ export function BlogStudio({ t }) {
         </div>
         <PromptSelect list={t.list} active={prompt} statuses={statuses} onPick={(i) => t.setIdx(i)} />
         <span className="ae-note">{plural(t.list.length, 'prompt')} · {plural(totals.written, 'blog')} written · {totals.approved} approved</span>
+        {allow && <span className="ae-note" data-testid="blog-allowance">{allowText(allow)}</span>}
       </section>
 
       <section className="ae-card ae-bs-work">
@@ -384,7 +408,7 @@ export function BlogStudio({ t }) {
                         </div>
                       </div>
                     ) : <Working title="Opening your blog" text="One moment…" />)
-                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={() => write(sel)} />)}
+                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={() => write(sel)} allow={allow} />)}
               </div>
             </div>
           </>
