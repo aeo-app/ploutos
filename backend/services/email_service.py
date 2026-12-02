@@ -45,7 +45,7 @@ from email.utils import parseaddr
 
 logger = logging.getLogger(__name__)
 
-BRAND = "AEO-APP.ai"
+BRAND = "AEO-APP.com"
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="email")
 _pending: list[Future] = []
 _pending_lock = threading.Lock()
