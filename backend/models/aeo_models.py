@@ -148,7 +148,7 @@ class AeoWebsiteStrength(BaseModel):
 class AeoLinkOpportunity(BaseModel):
     """A real website that links to competitors but not to the customer."""
     site: str
-    score: int                       # that website's own strength, 0-100
+    score: int                       # rank it passes to the first competitor it links to (not its own strength); not shown
     links_to: list[str] = Field(default_factory=list)   # competitor names it links to
 
 
