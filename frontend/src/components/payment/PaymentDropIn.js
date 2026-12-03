@@ -13,8 +13,10 @@ import { AIRWALLEX_ENV } from '../../api/config';
 
 /** Plans renew automatically, so the card is saved by default: Airwallex's "Save my card for future payments" box starts
  *  ticked and the consent is for scheduled charges by us. The one-time Starter Pass never renews, so it saves nothing. */
-export const cardSaveOptions = (saveCard) => (saveCard
-  ? { autoSaveCardForFuturePayments: true, payment_consent: { next_triggered_by: 'merchant', merchant_trigger_reason: 'scheduled' } }
+export const cardSaveOptions = (saveCard, customerId) => (saveCard
+  // Airwallex only saves the card when the Drop-in is told WHICH customer it belongs to (customer_id): without it
+  // autoSaveCardForFuturePayments does nothing, no consent is created and the plan can never renew.
+  ? { autoSaveCardForFuturePayments: true, ...(customerId ? { customer_id: customerId } : {}), payment_consent: { next_triggered_by: 'merchant', merchant_trigger_reason: 'scheduled' } }
   : { autoSaveCardForFuturePayments: false });
 
 /**
@@ -39,7 +41,7 @@ export function PaymentDropIn({ intent, onSuccess, onError, onCancel, saveCard =
           intent_id: intent.payment_intent_id,
           client_secret: intent.client_secret,
           currency: intent.currency,
-          ...cardSaveOptions(saveCard),
+          ...cardSaveOptions(saveCard, intent.customer_id),
         });
         if (cancelled) return;
         elementRef.current = element;

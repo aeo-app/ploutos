@@ -56,6 +56,8 @@ from .dynamo import (
 )
 from .payments_dynamo import (
     save_payment_intent,
+    claim_activation,
+    release_activation,
     get_payment_intent,
     update_payment_intent_status,
     set_payment_details,
@@ -64,6 +66,9 @@ from .payments_dynamo import (
     is_test_payment,
     purge_test_payments,
     set_user_paid,
+    link_airwallex_customer,
+    save_payment_method,
+    set_auto_renew,
     get_user_entitlement,
     is_user_paid,
     cancel_auto_renew,
@@ -129,6 +134,9 @@ __all__ = [
     "update_analysis_result",
     # payments — now db/payments_dynamo.py, its own table
     "save_payment_intent",
+    "claim_activation",
+    "release_activation",
+    "release_activation",
     "get_payment_intent",
     "update_payment_intent_status",
     "set_payment_details",
@@ -137,6 +145,9 @@ __all__ = [
     "is_test_payment",
     "purge_test_payments",
     "set_user_paid",
+    "link_airwallex_customer",
+    "save_payment_method",
+    "set_auto_renew",
     "get_user_entitlement",
     "cancel_auto_renew",
     "set_renewal_status",

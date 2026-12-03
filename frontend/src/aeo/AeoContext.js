@@ -42,7 +42,6 @@ export function AeoProvider({ children }) {
   const [team, setTeam] = useState({ blogs: [], social: [], strategy: [] });   // what our team has written for this customer
   const [prev, setPrev] = useState(null);                 // the analysis before the latest one → KPI deltas
   const [lastRun, setLastRun] = useState(null);           // ISO timestamp of the latest analysis
-  const [hasRun, setHasRun] = useState(null);             // has this account ever run an analysis? null until history answers
   const [content, setContent] = useState({ strategy: {}, blog: {}, social: {}, pillar: {}, seo: {}, seocontent: {}, seopage: {} });
   const [busy, setBusy] = useState({});                   // "strategy|prompt" → true while generating
   // Content Strategy: { loaded, items: lower-cased prompt → content, allowance: what the plan still allows }
@@ -90,17 +89,13 @@ export function AeoProvider({ children }) {
     historyApi.list({ analysisType: 'aeo_prompts', limit: 2 })
       .then(async d => {
         const items = d?.items || [];
-        if (!off) setHasRun(items.length > 0);
         if (items[0]?.created_at) setLastRun(items[0].created_at);
         if (items[1]) {
           const full = await historyApi.getOne(items[1].analysis_id);
           if (!off && full?.result) setPrev(full.result);
         }
       })
-      .catch(e => {
-        console.warn('[aeo] history load failed:', e?.message || e);
-        if (!off) setHasRun(true);      // unsure, so keep the full menu rather than hide it from someone who needs it
-      });
+      .catch(e => console.warn('[aeo] history load failed:', e?.message || e));
     return () => { off = true; };
   }, []);
 
@@ -480,7 +475,7 @@ export function AeoProvider({ children }) {
   const value = useMemo(() => ({
     loadPage, loadSavedPages, loadSeoPage, loadSavedSeoPages,
     promptContent, loadContents, makeContent,
-    quota, analysis, rawAnalysis, restorePrompt, setCompanyPhotos, prev, lastRun, hasRun, saved, savedLoaded, team, content, busy, loading: !!state.loading.aeoPrompts,
+    quota, analysis, rawAnalysis, restorePrompt, setCompanyPhotos, prev, lastRun, saved, savedLoaded, team, content, busy, loading: !!state.loading.aeoPrompts,
     addPrompt, removePrompt, addCompetitor, removeCompetitor, togglePrompt, clearSelection, setSelectedPrompts, runAnalysis,
     loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, openBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
     brand, detecting, saveBrand, uploadLogo, refreshBrand, detectBrand, adoptSiteLogo, setCalendarKeywords, setCalendarStart, suggestKeywords, siteKeywords,
