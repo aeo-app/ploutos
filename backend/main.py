@@ -39,6 +39,9 @@ async def lifespan(app: FastAPI):
             "relying on IAM role (correct for EC2/ECS/Lambda; set creds for local dev)"
         )
 
+    from services.email_service import log_startup_status as _log_mail_status
+    _log_mail_status()
+
     # Payments: without this secret every Airwallex webhook is rejected (401) — card-saved / consent events never land.
     if not os.getenv("AIRWALLEX_WEBHOOK_SECRET"):
         logger.error("[startup] AIRWALLEX_WEBHOOK_SECRET is not set — every Airwallex webhook will be rejected. "

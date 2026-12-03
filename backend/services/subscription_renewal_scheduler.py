@@ -105,7 +105,7 @@ def _should_skip(entitlement: dict) -> str | None:
     return None
 
 
-def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict, pk: str, sk: str) -> None:
+def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict, pk: str, sk: str, intent_id: str = "") -> None:
     """Extend access for a renewal payment that has been paid — exactly once, however many of (this job, the webhook)
     notice it. Counted from the end of the period already paid for."""
     if not claim_activation(pk, sk):
@@ -116,6 +116,12 @@ def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict,
     except Exception:
         release_activation(pk, sk)
         raise
+    if intent_id:
+        try:
+            from services.email_service import notify_payment
+            notify_payment(user_id=user_id, payment_intent_id=intent_id, kind="renewal")      # receipt + admin notice, once (claim above)
+        except Exception as e:
+            logger.error(f"[renewal] could not queue renewal e-mails for {intent_id}: {e}", exc_info=True)
 
 
 def _reconcile_pending_renewal(user_id: str, entitlement: dict) -> str:
@@ -145,7 +151,7 @@ def _reconcile_pending_renewal(user_id: str, entitlement: dict) -> str:
         if not paid_ok:
             logger.warning(f"[renewal] user={user_id} pending renewal {intent_id}: amount mismatch — not activating")
             return "waiting"
-        _grant_renewal(user_id, plan_id, currency, entitlement, last["PK"], last["SK"])
+        _grant_renewal(user_id, plan_id, currency, entitlement, last["PK"], last["SK"], intent_id)
         set_renewal_status(user_id, "succeeded")
         logger.info(f"[renewal] user={user_id} pending renewal {intent_id} had succeeded — activated, no new charge")
         return "handled"
@@ -225,7 +231,7 @@ def process_due_renewals() -> int:
                 set_payment_details(intent["id"], card_brand=card.get("brand"), card_last4=card.get("last4"))
 
             if outcome == "succeeded":
-                _grant_renewal(user_id, plan_id, currency, entitlement, _pk(user_id), record_sk)
+                _grant_renewal(user_id, plan_id, currency, entitlement, _pk(user_id), record_sk, intent["id"])
                 set_renewal_status(user_id, "succeeded")
                 logger.info(f"[renewal] user={user_id} renewed successfully, plan={plan_id}, {amount} {currency}")
             elif outcome == "failed" or status in ("REQUIRES_CUSTOMER_ACTION", "REQUIRES_PAYMENT_METHOD"):

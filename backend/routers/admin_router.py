@@ -93,6 +93,12 @@ def _to_blog_detail(analysis_id: str, user_id: str, item: Optional[dict]) -> Adm
 
 
 # ── Users ────────────────────────────────────────────────────────────────────
+def _renewal_fields(entitlement: dict, active_paid: bool) -> dict:
+    """When this customer's card is charged next. Only for a paid plan that will renew by itself (auto-renewal on and a saved card)."""
+    auto = bool(active_paid and entitlement.get("auto_renew") and entitlement.get("payment_consent_id"))
+    return {"auto_renew": auto, "next_payment_date": entitlement.get("paid_until") if auto else None}
+
+
 @router.get("/users", response_model=UserListResponse, summary="List every registered user")
 async def list_users(admin_id: str = Depends(require_admin)):
     """
@@ -140,6 +146,7 @@ async def list_users(admin_id: str = Depends(require_admin)):
             is_admin=db_is_admin(u["user_id"]),
             is_paid=is_user_paid(u["user_id"]),
             paid_until=entitlement.get("paid_until"),
+            **_renewal_fields(entitlement, active_paid),
             next_analysis_date=next_analysis_date,
         ))
     return UserListResponse(users=summaries)
@@ -201,6 +208,7 @@ async def set_user_admin(user_id: str, req: SetAdminRequest, admin_id: str = Dep
         company_name=u.get("company_name", ""), domain=u.get("domain", ""),
         created_at=u.get("created_at", ""), is_admin=req.is_admin, is_paid=is_user_paid(user_id),
         paid_until=entitlement.get("paid_until"),
+        **_renewal_fields(entitlement, is_user_paid(user_id)),
         next_analysis_date=next_analysis_date,
     )
 

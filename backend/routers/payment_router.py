@@ -115,7 +115,8 @@ def _activate(record: dict, live: dict | None = None) -> None:
     `live` is Airwallex's current copy of the payment, used to pick up the saved card for automatic renewal."""
     pid = record["payment_intent_id"]
     if record.get("plan_id") == starter_pass.PASS_PLAN_ID:
-        starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency")))
+        if starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency"))):
+            _announce_payment(record["user_id"], pid, "pass")      # True only the first time: one receipt per payment
         return
     if record.get("activated_at"):
         return
@@ -130,6 +131,16 @@ def _activate(record: dict, live: dict | None = None) -> None:
         raise
     if live and not record.get("is_renewal"):
         _remember_saved_card(record["user_id"], live)
+    _announce_payment(record["user_id"], pid, "renewal" if record.get("is_renewal") else "new")      # after the card is saved, so the receipt shows it
+
+
+def _announce_payment(user_id: str, payment_intent_id: str, kind: str) -> None:
+    """Receipt to the customer + notification to the admins (background thread; never affects the payment)."""
+    try:
+        from services.email_service import notify_payment
+        notify_payment(user_id=user_id, payment_intent_id=payment_intent_id, kind=kind)
+    except Exception as e:
+        logger.error(f"[payment] could not queue payment e-mails for {payment_intent_id}: {e}", exc_info=True)
 
 
 def _remember_saved_card(user_id: str, live: dict) -> None:

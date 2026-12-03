@@ -135,6 +135,15 @@ async def signup(req: SignUpRequest):
     except Exception as e:
         logger.error(f"[auth] failed to register user in admin registry: {e}", exc_info=True)
 
+    # Welcome mail to the customer + "new customer" mail to the admins. Sent from a background thread; a mail problem
+    # never affects the signup.
+    try:
+        from services.email_service import notify_signup
+        notify_signup(user_id=result["user_sub"], email=req.email, full_name=req.full_name,
+                      company_name=req.company_name, domain=req.domain, country=req.country or "")
+    except Exception as e:
+        logger.error(f"[auth] could not queue signup e-mails: {e}", exc_info=True)
+
     if req.email.strip().lower() in ADMIN_EMAILS:
         try:
             set_admin(result["user_sub"], True)
