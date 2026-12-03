@@ -71,12 +71,6 @@ def run_job(user_id: str, job_id: str, req: AeoPromptsRequest, is_paid: bool) ->
         data["_meta"] = {"analysis_id": analysis_id, "user_id": user_id, "token_usage": token_usage}
         save_insight(user_id, JOB, {"job_id": job_id, "status": "done", "started": started, "result": data})
         logger.info(f"[analysis] job {job_id} done for user={user_id} in {time.time() - started:.0f}s")
-        try:
-            # Imported here: mentions_service imports this module.
-            from services import mentions_service
-            mentions_service.build_and_save(user_id)
-        except Exception as e:  # noqa: BLE001 — the Get Mentioned page builds it on first open instead
-            logger.warning(f"[analysis] get-mentioned list failed for user={user_id}: {e}")
     except Exception as e:  # noqa: BLE001
         logger.error(f"[analysis] job {job_id} failed for user={user_id}: {e}", exc_info=True)
         save_insight(user_id, JOB, {"job_id": job_id, "status": "error", "started": started,

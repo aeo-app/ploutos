@@ -52,7 +52,10 @@ def _ever_paid(user_id: str, ent: dict) -> bool:
             if p.get("plan_id") == "starter_pass":
                 continue        # the one-time Starter Pass is not a subscription: buying it never makes an account "lapsed"
             if str(p.get("status", "")).upper() in SUCCESS_STATUSES:
-                return True
+                # Money received but still waiting for the confirming webhook (needs_webhook, no activated_at) is not
+                # a completed subscription yet — otherwise a brand-new buyer would be told "cancelled".
+                if p.get("activated_at") or not p.get("needs_webhook"):
+                    return True
     except Exception as e:      # never lock someone out because the history lookup failed
         logger.warning(f"[paywall] payment history lookup failed for {user_id}: {e}")
     return False
