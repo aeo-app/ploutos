@@ -132,27 +132,19 @@ export function BillingPage() {
     { key: 'payment_intent_id', label: '', render: (v, row) => <button type="button" className={s.autoRenewToggleBtn} onClick={() => setDetailPayment(row)}>View details</button> },
   ];
 
+  const currentName = planName || catalog?.plans?.find(p => p.plan_id === plan)?.name || plan;
+
   return (
     <div className={s.page}>
-      <SectionHeader title="Billing & Plans" subtitle="Your current plan, upgrade or renew, and past payments." />
-
-      {history && !loadingPage && (
-        <Card padded={false} style={{ marginBottom: 20 }}>
-          <div style={{ padding: '18px 20px 0' }}><SectionHeader title="Payment history" /></div>
-          {history.items.length === 0
-            ? <div style={{ padding: '0 20px 20px', fontSize: 13, color: 'var(--c-slate-400)' }}>No payments yet.</div>
-            : <DataTable cols={cols} rows={history.items} keyFn={r => r.payment_intent_id} />}
-        </Card>
-      )}
-
-      <StarterPassOffer onDone={load} />
-      <StarterPassStatus style={{ marginBottom: 20 }} />
-
-      <Card style={{ marginBottom: 20 }}>
-        <div className={s.statusRow}>
+      <div className={s.summary}>
+        <Card className={s.summaryCard}>
+          <span className={s.label}>Your plan</span>
           {isPaid ? (
             <>
-              <Badge variant="success">✓ {planName || catalog?.plans?.find(p => p.plan_id === plan)?.name || plan} plan active</Badge>
+              <div className={s.planLine}>
+                <span className={s.planName}>{currentName}</span>
+                <Badge variant="success">✓ Active</Badge>
+              </div>
               {paidUntil && (
                 <span className={s.statusText}>
                   {autoRenew ? 'Auto-renews' : 'Expires'} {formatDate(paidUntil)}
@@ -161,98 +153,122 @@ export function BillingPage() {
             </>
           ) : paidUntil ? (
             <>
-              <Badge variant="warning">⚠ Plan expired</Badge>
+              <div className={s.planLine}>
+                <span className={s.planName}>{planName || plan || 'Previous plan'}</span>
+                <Badge variant="warning">⚠ Plan expired</Badge>
+              </div>
               <span className={s.statusText}>Your {planName || plan || 'previous'} plan expired on {formatDate(paidUntil)} — pick a plan below to renew and regain access.</span>
             </>
           ) : (
-            <Badge variant="warning">No active plan</Badge>
+            <>
+              <div className={s.planLine}><span className={s.planName}>No active plan</span></div>
+              <span className={s.statusText}>Pick a plan below to get started.</span>
+            </>
           )}
-        </div>
 
-        {renewalStatus === 'failed' && (
-          <div className={s.renewalFailedBox}>
-            <span className={s.renewalFailedIcon}>⚠</span>
-            <div>
-              <div className={s.renewalFailedTitle}>Last auto-renewal attempt failed</div>
-              <div className={s.renewalFailedReason}>{renewalFailureReason || 'Your payment method was declined.'}</div>
-              <div className={s.renewalFailedNote}>
-                {paidUntil && new Date(paidUntil) > new Date()
-                  ? "Your access is still active — we'll automatically retry before your plan expires. You can also update your payment method by starting a new checkout below."
-                  : 'Your access has lapsed. Pick a plan below to renew.'}
+          {renewalStatus === 'failed' && (
+            <div className={s.renewalFailedBox}>
+              <span className={s.renewalFailedIcon}>⚠</span>
+              <div>
+                <div className={s.renewalFailedTitle}>Last auto-renewal attempt failed</div>
+                <div className={s.renewalFailedReason}>{renewalFailureReason || 'Your payment method was declined.'}</div>
+                <div className={s.renewalFailedNote}>
+                  {paidUntil && new Date(paidUntil) > new Date()
+                    ? "Your access is still active — we'll automatically retry before your plan expires. You can also update your payment method by starting a new checkout below."
+                    : 'Your access has lapsed. Pick a plan below to renew.'}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </Card>
 
-        {paymentMethodSummary && (
-          <div className={s.paymentMethodRow}>
-            <span className={s.paymentMethodLabel}>💳 Saved payment method:</span>
-            <span className={s.paymentMethodValue}>{paymentMethodSummary}</span>
-            <button
-              type="button" className={s.autoRenewToggleBtn}
-              disabled={togglingRenew}
-              onClick={handleToggleAutoRenew}
-              title={autoRenew ? 'Turn off automatic renewal' : 'Turn on automatic renewal'}
-            >
-              {togglingRenew ? '…' : autoRenew ? 'Auto-renew: On' : 'Auto-renew: Off'}
-            </button>
-          </div>
-        )}
-        {renewToggleError && <div className={s.errorBox} style={{ marginTop: 10 }}>{renewToggleError}</div>}
-      </Card>
+        <Card className={s.summaryCard}>
+          <span className={s.label}>Payment method</span>
+          {paymentMethodSummary ? (
+            <div className={s.paymentMethodRow}>
+              <span className={s.paymentMethodValue}>💳 {paymentMethodSummary}</span>
+              <button
+                type="button" className={s.autoRenewToggleBtn}
+                disabled={togglingRenew}
+                onClick={handleToggleAutoRenew}
+                title={autoRenew ? 'Turn off automatic renewal' : 'Turn on automatic renewal'}
+              >
+                {togglingRenew ? '…' : autoRenew ? 'Auto-renew: On' : 'Auto-renew: Off'}
+              </button>
+            </div>
+          ) : (
+            <span className={s.statusText}>No saved payment method yet.</span>
+          )}
+          {renewToggleError && <div className={s.errorBox}>{renewToggleError}</div>}
+        </Card>
+      </div>
+
+      <StarterPassOffer onDone={load} />
+      <StarterPassStatus />
 
       {loadingPage && <SkeletonCard rows={4} />}
       {pageError && <ErrorCard message={pageError} />}
 
       {catalog && !loadingPage && (
-        <Card style={{ marginBottom: 20 }}>
+        <Card>
           <PricingSectionHeader
             eyebrow="Pricing"
             title="Pricing built around"
             accent="how often you publish."
             subtitle="Every plan tracks your AI-search visibility and ships content automatically. Pick the cadence that matches your team."
           />
-          <PlanCards
-            plans={catalog.plans}
-            currentPlanId={plan}
-            selectedPlanId={checkoutIntent?.plan_id}
-            onSelect={selectPlan}
-            disabled={checkoutStage === 'loading' || checkoutStage === 'confirming' || hasPending}
-            ctaLabel={hasPending ? 'Payment pending…' : (isPaid ? 'Switch to this plan' : 'Choose plan')}
-          />
-          <PricingFooter />
+          <div className={s.plans}>
+            <PlanCards
+              plans={catalog.plans}
+              currentPlanId={plan}
+              selectedPlanId={checkoutIntent?.plan_id}
+              onSelect={selectPlan}
+              disabled={checkoutStage === 'loading' || checkoutStage === 'confirming' || hasPending}
+              ctaLabel={hasPending ? 'Payment pending…' : (isPaid ? 'Switch to this plan' : 'Choose plan')}
+            />
+            <PricingFooter />
 
-          {checkoutStage === 'loading' && (
-            <div className={s.loadingRow}><span className={s.spinner} /><span>Preparing checkout…</span></div>
-          )}
-          {checkoutError && checkoutStage !== 'failed' && <div className={s.errorBox} style={{ marginTop: 12 }}>{checkoutError}</div>}
+            {checkoutStage === 'loading' && (
+              <div className={s.loadingRow}><span className={s.spinner} /><span>Preparing checkout…</span></div>
+            )}
+            {checkoutError && checkoutStage !== 'failed' && <div className={s.errorBox} style={{ marginTop: 12 }}>{checkoutError}</div>}
 
-          {hasPending && (
-            <div style={{ marginTop: 14 }}><PaymentPending payment={pendingPayment} onSettled={settle} /></div>
-          )}
+            {hasPending && (
+              <div style={{ marginTop: 14 }}><PaymentPending payment={pendingPayment} onSettled={settle} /></div>
+            )}
 
-          {checkoutStage === 'success' && checkoutResult && (
-            <div style={{ marginTop: 14 }}><PaymentReceipt payment={checkoutResult} onContinue={cancelCheckout} continueLabel="Done" /></div>
-          )}
-          {checkoutStage === 'failed' && (checkoutResult || checkoutError) && (
-            <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id)} /></div>
-          )}
+            {checkoutStage === 'success' && checkoutResult && (
+              <div style={{ marginTop: 14 }}><PaymentReceipt payment={checkoutResult} onContinue={cancelCheckout} continueLabel="Done" /></div>
+            )}
+            {checkoutStage === 'failed' && (checkoutResult || checkoutError) && (
+              <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id)} /></div>
+            )}
 
-          {checkoutStage === 'ready' && checkoutIntent && (
-            <div className={s.checkoutBox}>
-              <div className={s.checkoutHead}>
-                <span className={s.checkoutPrice}>{checkoutIntent.amount} {checkoutIntent.currency} — {checkoutIntent.plan_name}</span>
-                <button type="button" className={s.cancelLink} onClick={cancelCheckout}>Cancel</button>
+            {checkoutStage === 'ready' && checkoutIntent && (
+              <div className={s.checkoutBox}>
+                <div className={s.checkoutHead}>
+                  <span className={s.checkoutPrice}>{checkoutIntent.amount} {checkoutIntent.currency} — {checkoutIntent.plan_name}</span>
+                  <button type="button" className={s.cancelLink} onClick={cancelCheckout}>Cancel</button>
+                </div>
+                <AutoRenewNotice amount={checkoutIntent.amount} currency={checkoutIntent.currency} />
+                <PaymentDropIn
+                  intent={checkoutIntent}
+                  onSuccess={() => pollForConfirmation(checkoutIntent.payment_intent_id)}
+                  onError={(msg) => { setCheckoutResult(null); setCheckoutStage('failed'); setCheckoutError(msg); }}
+                  onCancel={cancelCheckout}
+                />
               </div>
-              <AutoRenewNotice amount={checkoutIntent.amount} currency={checkoutIntent.currency} />
-              <PaymentDropIn
-                intent={checkoutIntent}
-                onSuccess={() => pollForConfirmation(checkoutIntent.payment_intent_id)}
-                onError={(msg) => { setCheckoutResult(null); setCheckoutStage('failed'); setCheckoutError(msg); }}
-                onCancel={cancelCheckout}
-              />
-            </div>
-          )}
+            )}
+          </div>
+        </Card>
+      )}
+
+      {history && !loadingPage && (
+        <Card padded={false}>
+          <div style={{ padding: '18px 20px 0' }}><SectionHeader title="Payment history" /></div>
+          {history.items.length === 0
+            ? <div style={{ padding: '0 20px 20px', fontSize: 13, color: 'var(--c-slate-400)' }}>No payments yet.</div>
+            : <DataTable cols={cols} rows={history.items} keyFn={r => r.payment_intent_id} />}
         </Card>
       )}
 

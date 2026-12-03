@@ -6,7 +6,7 @@ import { Icon } from '../../aeo/Icon';
 import Logo from '../../assets/screens/aeo-icon.png';
 
 
-const NAV_ICON = { home: 'layout-dashboard', report: 'chart-column', aeoPrompts: 'message-square-text', aeoSeo: 'lightbulb', aeoCompetitors: 'users', da: 'gauge', insights: 'activity', profile: 'building-2', aeoStrategy: 'lightbulb', aeoBlogs: 'file-text', aeoCalendar: 'calendar-days', billing: 'credit-card' };
+const NAV_ICON = { home: 'layout-dashboard', report: 'chart-column', aeoPrompts: 'message-square-text', aeoSeo: 'lightbulb', aeoCompetitors: 'users', da: 'gauge', mentions: 'message-circle', insights: 'activity', profile: 'building-2', aeoStrategy: 'lightbulb', aeoBlogs: 'file-text', aeoCalendar: 'calendar-days', billing: 'credit-card' };
 
 export function Sidebar({ open, onClose }) {
   const { state, setPage } = useApp();
@@ -25,6 +25,7 @@ export function Sidebar({ open, onClose }) {
       { id: 'aeoPrompts', label: 'Prompts', meta: nPrompts ? String(nPrompts) : '' },
       { id: 'aeoCompetitors', label: 'Competitors', meta: nComps ? String(nComps) : '' },
       { id: 'da', label: 'Domain Authority', meta: da?.current_da != null ? String(da.current_da) : '' },
+      { id: 'mentions', label: 'Get Listed' },
       { id: 'insights', label: 'Insights' },
     ] },
     { section: 'Content', items: [

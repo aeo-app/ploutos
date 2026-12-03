@@ -148,7 +148,7 @@ class AeoWebsiteStrength(BaseModel):
 class AeoLinkOpportunity(BaseModel):
     """A real website that links to competitors but not to the customer."""
     site: str
-    score: int                       # that website's own strength, 0-100
+    score: int                       # rank it passes to the first competitor it links to (not its own strength); not shown
     links_to: list[str] = Field(default_factory=list)   # competitor names it links to
 
 
@@ -171,6 +171,35 @@ class AeoPromptsResponse(BaseModel):
         "Results are real answers from the AI tools listed in checked_engines, asked on the date of this "
         "analysis. AI answers change over time."
     )
+
+
+MentionKind = Literal["forum", "social", "list", "directory"]
+
+
+class AeoMentionPage(BaseModel):
+    url: str
+    title: str = ""
+    site: str
+    kind: MentionKind = "forum"
+    questions: int = 0                                   # tracked questions whose AI answers used this page
+    question_examples: list[str] = Field(default_factory=list)
+    engines: list[str] = Field(default_factory=list)
+    competitors: list[str] = Field(default_factory=list)  # only names read on the page itself
+    you_named: Optional[bool] = None                     # None = we could not open the page to check
+    checked: bool = False                                # True when we opened the page and read the names on it
+    site_only: bool = False                              # the AI tool only gave the website, not the exact page
+    search_url: str = ""                                 # finds relevant pages on that website, for site_only rows
+    action: str = ""
+
+
+class AeoMentionsResponse(BaseModel):
+    checked_at: str = ""
+    pages: list[AeoMentionPage] = Field(default_factory=list)   # free plan: the first few only
+    total: int = 0
+    locked: int = 0
+    kinds: dict[str, int] = Field(default_factory=dict)         # how many pages of each kind, across all of them
+    competitor_pages: int = 0                                   # opened pages that name a competitor but not the customer
+    named_pages: int = 0                                        # pages that already name the customer
 
 
 # ── Per-prompt strategy + blog topics ─────────────────────────────────────────

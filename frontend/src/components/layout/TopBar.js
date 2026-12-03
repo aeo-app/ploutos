@@ -11,9 +11,10 @@ const META = {
   home:           ['Dashboard', 'How AI answer engines see your business'],
   aeoPrompts:     ['Prompts', 'What people ask AI about your business'],
   aeoCompetitors: ['Competitors', 'Who AI engines recommend in your category'],
-  da:             ['Domain Authority', 'Gap analysis and backlink roadmap'],
+  da:             ['Domain Authority', 'Your website strength and the websites that could link to you'],
+  mentions:       ['Get Listed', 'Discussions, posts, lists and directories AI reads, and how to get on them'],
   insights:       ['Insights', 'Real measurements of your website, from Google'],
-  profile:        ['Company Profile', 'Your website and business details, as AI engines should see them'],
+  profile:        ['Company Profile', 'Your logo, contact details and company photos'],
   aeoSeo:         ['SEO Strategy', 'Rank higher on Google for a keyword'],
   aeoStrategy:    ['Content Strategy', 'Ready-to-use website content for your selected prompts'],
   aeoBlogs:       ['Blog Topics', 'Blogs written to win your selected prompts'],
@@ -28,7 +29,7 @@ const META = {
   relocationCalendar: ['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   report:         ['Full Report', 'Everything about how you show up in AI search, on one page'],
   history:        ['History', 'Everything you have generated'],
-  billing:        ['Billing & Plans', 'Your plan, usage and invoices'],
+  billing:        ['Billing & Plans', 'Your plan, payment method and payment history'],
 };
 const RERUN_PAGES = new Set(['home', 'aeoPrompts', 'aeoCompetitors']);
 
@@ -75,7 +76,9 @@ export function TopBar({ onMenu, onEnterAdminView }) {
     return (
       <header className="ae-head dash" data-testid="dash-head">
         <div className="dv-mbar dv-nopr">
-          <button type="button" className="m" onClick={onMenu} aria-label="Open menu" title="Menu"><Icon name="menu" size={22} /></button>
+          {onMenu
+            ? <button type="button" className="m" onClick={onMenu} aria-label="Open menu" title="Menu"><Icon name="menu" size={22} /></button>
+            : <span style={{ width: 44 }} aria-hidden="true" />}
           <span className="t">AEO-APP<span>.ai</span></span>
           <div className="av ae-user-wrap">{avatar}</div>
         </div>

@@ -71,6 +71,7 @@ async function runAnalysisJob(req) {
 export const aeoApi = {
   prompts:     (req) => runAnalysisJob(req),
   answers:     (prompt) => call("GET", `/answers?prompt=${encodeURIComponent(prompt)}`),
+  mentions:    () => call("GET", "/mentions"),
   strategy:    (req) => call("POST", "/strategy", req),
   blogDraft:   (req) => call("POST", "/blog-draft", req),
   seoStrategy: (req) => call("POST", "/seo-strategy", req),
