@@ -76,7 +76,9 @@ export function TopBar({ onMenu, onEnterAdminView }) {
     return (
       <header className="ae-head dash" data-testid="dash-head">
         <div className="dv-mbar dv-nopr">
-          <button type="button" className="m" onClick={onMenu} aria-label="Open menu" title="Menu"><Icon name="menu" size={22} /></button>
+          {onMenu
+            ? <button type="button" className="m" onClick={onMenu} aria-label="Open menu" title="Menu"><Icon name="menu" size={22} /></button>
+            : <span style={{ width: 44 }} aria-hidden="true" />}
           <span className="t">AEO-APP<span>.ai</span></span>
           <div className="av ae-user-wrap">{avatar}</div>
         </div>
