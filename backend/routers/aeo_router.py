@@ -56,7 +56,6 @@ from models.aeo_models import (
     AeoBlogDraftRequest,
     AeoBlogDraftResponse,
     AeoContentStatus,
-    AeoMentionsResponse,
     AeoPromptsRequest,
     AeoSocialRequest,
     AeoSocialResponse,
@@ -93,7 +92,7 @@ from services.brand_overlay import normalise_logo, validate_logo
 from services.media_upload_service import MediaUploadError, signed_view_url, upload_image
 from services.site_contact_service import analyse_site
 from services.site_style_service import detect_site_style, detect_site_profile
-from services import analysis_jobs, mentions_service, short_jobs
+from services import analysis_jobs, short_jobs
 from services.media_upload_service import upload_video
 from services.shorts_service import ShortError, check_uploaded_short, to_mp4
 
@@ -231,12 +230,6 @@ def prompts_job(job_id: str, user_id: str = Depends(get_current_user_id)):
 @router.get("/answers", summary="The real answers each AI tool gave to one prompt in the latest analysis")
 def prompt_answers(prompt: str = Query(..., min_length=1, max_length=300), user_id: str = Depends(get_current_user_id)):
     return analysis_jobs.answers_for(user_id, prompt)
-
-
-@router.get("/mentions", response_model=AeoMentionsResponse,
-            summary="Web pages AI used for the customer's questions, with who they name (links only, nothing is posted)")
-def mentions(user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
-    return mentions_service.mentions_for(user_id, full=acting or starter_pass.full_access(user_id))
 
 
 # ── Per-prompt content (free = trimmed preview; blog drafts are paid) ─────────────────────────────────────────────────

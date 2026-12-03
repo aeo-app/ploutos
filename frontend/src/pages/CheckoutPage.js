@@ -96,7 +96,7 @@ export function CheckoutPage() {
           intent_id: intent.payment_intent_id,
           client_secret: intent.client_secret,
           currency: intent.currency,
-          ...cardSaveOptions(true),   // card saved by default for the automatic renewal; the notice above the form says so
+          ...cardSaveOptions(true, intent.customer_id),   // card saved by default for the automatic renewal; the notice above the form says so
         });
         if (cancelled) return;
         elementRef.current = element;
