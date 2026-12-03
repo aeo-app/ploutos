@@ -3,8 +3,8 @@ services/ai_checks/backlinks.py — real website strength and link opportunities
 
 * site_strength(domains): for each website, DataForSEO's rank (0-1000, shown as a 0-100 score), how many
   websites link to it and how many links it has. Three bulk requests cover every website at once.
-* link_opportunities(you, rivals): real websites that link to competitors but not to the customer, the ones
-  linking to the most competitors first. Spammy sites, link shorteners and bare IP addresses are left out.
+* link_opportunities(you, rivals): real websites that link to at least one competitor but not to the
+  customer, strongest first. Spammy sites, link shorteners and bare IP addresses are left out.
 
 Same DataForSEO login as AI Overviews and search volume. Nothing here ever breaks an analysis: when
 DataForSEO cannot be read, the result is simply empty and the dashboard falls back to "not measured".
@@ -40,7 +40,7 @@ class Strength:
 @dataclass
 class LinkOpportunity:
     site: str
-    score: int               # rank this website passes to the first competitor it links to (not its own strength), 0-100
+    score: int               # the linking website's own strength, 0-100
     links_to: list[str] = field(default_factory=list)   # competitor websites it links to
 
 
@@ -99,8 +99,8 @@ def site_strength(domains: list[str]) -> dict[str, Strength]:
             for t in targets if t in rank}
 
 
-def link_opportunities(you: str, rivals: list[str], limit: int = 25) -> tuple[list[LinkOpportunity], int]:
-    """Websites linking to competitors but not to you, the ones linking to the most competitors first, and DataForSEO's total_count."""
+def link_opportunities(you: str, rivals: list[str], limit: int = 15) -> tuple[list[LinkOpportunity], int]:
+    """Websites linking to at least one competitor but not to you, strongest first, and how many DataForSEO found."""
     mine = host_of(you)
     comps = list(dict.fromkeys(h for h in map(host_of, rivals) if h and h != mine))[:MAX_TARGETS]
     if not comps or not is_ready():

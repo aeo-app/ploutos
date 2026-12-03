@@ -7,8 +7,11 @@ import { DomainAuthorityAeoPage, CompanyAeoPage } from './aeo/pages/DomainCompan
 import { StrategyAeoPage, BlogsAeoPage, CalendarAeoPage } from './aeo/pages/ContentPages';
 import { InsightsPage } from './aeo/pages/InsightsPage';
 import { FullReportPage } from './aeo/pages/FullReportPage';
+<<<<<<< HEAD
+=======
 import { MentionsPage } from './aeo/pages/MentionsPage';
 import { TrialPage } from './aeo/pages/TrialPage';
+>>>>>>> feature/test-branch
 import { CompetitorsPage }     from './pages/CompetitorsPage';
 import { KeywordsPage }        from './pages/KeywordsPage';
 import { ContentStrategyPage } from './pages/ContentStrategyPage';
@@ -24,8 +27,11 @@ export const APP_PAGES = {
   aeoPrompts:     PromptsPage,
   aeoCompetitors: CompetitorsAeoPage,
   da:             DomainAuthorityAeoPage,
+<<<<<<< HEAD
+=======
   mentions:       MentionsPage,
   trial:          TrialPage,
+>>>>>>> feature/test-branch
   insights:       InsightsPage,
   profile:        CompanyAeoPage,
   aeoStrategy:    StrategyAeoPage,

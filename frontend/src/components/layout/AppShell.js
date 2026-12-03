@@ -10,8 +10,6 @@ import { PagePickerModal } from '../canva/PagePickerModal';
 import { Icon } from '../../aeo/Icon';
 import { historyApi } from '../../api/historyApi';
 import { isActingAs } from '../../api/seoApi';
-import { useAeo } from '../../aeo/AeoContext';
-import { useAuth } from '../../context/AuthContext';
 import { consumeRememberedPage, peekAdminConnect, consumeConnectAttempt, markConnectInProgress, clearConnectInProgress } from '../../utils/oauthReturn';
 import '../../aeo/aeo.css';
 import '../../aeo/dashboard.css';
@@ -21,7 +19,6 @@ const FEATURE_LABEL = {
   competitors: 'competitor analysis', keywords: 'keyword data', profile: 'company profiles',
   domainAuthority: 'domain authority strategy', fullReport: 'the full report',
   aeoPrompts: 'the full prompt list', aeoStrategy: 'content strategies', aeoBlog: 'blog drafts', aeoSocial: 'social posts',
-  mentions: 'every place to get listed',
 };
 
 // Backend analysis_type (snake_case, saved to DynamoDB) -> frontend result
@@ -37,59 +34,6 @@ const ANALYSIS_TYPE_TO_RESULT_KEY = {
   aeo_prompts: 'aeoPrompts',
 };
 
-const DASHBOARD_WAIT_MS = 10000;
-const ranKey = (email) => `aeo_has_run:${email || ''}`;
-
-function rememberedRan(email) {
-  try { return localStorage.getItem(ranKey(email)) === '1'; } catch { return false; }
-}
-
-const SKELETON_MENU = [120, 0, 150, 130, 0, 110, 140, 150, 120, 0, 170, 140, 130, 150, 160, 0, 120];
-
-// Shown while we learn whether the account has results. Its shape follows what this browser saw last time,
-// so the real screen replaces it in one go instead of the menu popping in or out.
-function DashboardSkeleton({ withMenu }) {
-  return (
-    <div className={`ae-app ae-shell${withMenu ? '' : ' solo'}`}>
-      {withMenu && (
-        <aside className="ae-side ae-skel-side" aria-hidden="true">
-          <div className="ae-row" style={{ gap: 10, justifyContent: 'flex-start', flexWrap: 'nowrap' }}><div className="ae-skel" style={{ width: 40, height: 40 }} /><div className="ae-skel" style={{ width: 130, height: 16 }} /></div>
-          <div className="ae-skel" style={{ height: 64, borderRadius: 14 }} />
-          {SKELETON_MENU.map((w, i) => w
-            ? <div key={i} className="ae-skel" style={{ width: w, height: 14 }} />
-            : <div key={i} style={{ height: 6 }} />)}
-        </aside>
-      )}
-      <div className="ae-main">
-        <div className="ae-skel-page" role="status" aria-busy="true" aria-label="Loading your dashboard">
-          <div className="ae-skel-head">
-            <div className="ae-col" style={{ gap: 12 }}>
-              <div className="ae-skel" style={{ width: 260, height: 34 }} />
-              <div className="ae-skel" style={{ width: 'min(420px, 70vw)', height: 14 }} />
-            </div>
-            <div className="ae-skel round" style={{ width: 44, height: 44 }} />
-          </div>
-          <div className="ae-skel" style={{ height: 78, borderRadius: 18 }} />
-          <div className="ae-skel-card">
-            <div className="ae-col" style={{ flex: 1, gap: 14 }}>
-              <div className="ae-skel" style={{ width: 48, height: 48, borderRadius: 14 }} />
-              <div className="ae-skel" style={{ width: '80%', height: 26 }} />
-              <div className="ae-skel" style={{ width: '95%', height: 14 }} />
-              <div className="ae-skel" style={{ width: '90%', height: 14 }} />
-              <div className="ae-skel" style={{ width: '60%', height: 14 }} />
-              <div className="ae-skel" style={{ width: 210, height: 46, borderRadius: 12, marginTop: 8 }} />
-            </div>
-            <div className="ae-col" style={{ flex: 1, gap: 14 }}>
-              <div className="ae-skel" style={{ width: 120, height: 14 }} />
-              {[0, 1, 2].map(i => <div key={i} className="ae-skel" style={{ height: 64, borderRadius: 14 }} />)}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function AppShell({ children, profile, onEnterAdminView }) {
   const [open, setOpen] = useState(false);
   const [pagePickerToken, setPagePickerToken] = useState(null);
@@ -98,6 +42,8 @@ export function AppShell({ children, profile, onEnterAdminView }) {
   const [passHidden, setPassHidden] = useState(false);   // the Starter Pass offer, hidden for this visit only
   const { state, setRequest, setResultKey, clearPaymentRequired, toast, setAdmin, setPage } = useApp();
   const { lapsed, lapseReason, pass } = usePayment();
+<<<<<<< HEAD
+=======
   const { auth } = useAuth();
   const email = auth.user?.email;
   const { analysis, lastRun, hasRun } = useAeo();
@@ -121,6 +67,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
     if (!ready || !email) return;
     try { localStorage.setItem(ranKey(email), ran ? '1' : '0'); } catch { /* storage blocked */ }
   }, [ready, ran, email]);
+>>>>>>> feature/test-branch
   const passPrice = usePassPrice();
 
   // Checked once on load — a SCHEDULED post can fail overnight when the
@@ -274,8 +221,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
         .then(full => {
           if (full?.result) setResultKey(resultKey, full.result);
         })
-        .catch(err => console.warn(`[AppShell] results rehydration failed for ${analysisType}:`, err?.message || err))
-        .finally(() => { if (analysisType === 'aeo_prompts') setAnalysisRestored(true); });
+        .catch(err => console.warn(`[AppShell] results rehydration failed for ${analysisType}:`, err?.message || err));
     });
     // Runs once per fresh mount (i.e. once per page load/refresh) — safe to
     // fire-and-forget in parallel, and safe to only ever run once since a
@@ -283,15 +229,18 @@ export function AppShell({ children, profile, onEnterAdminView }) {
     // eslint-disable-next-line
   }, []);
 
+<<<<<<< HEAD
+=======
   if (onFirstStep && !ready) {
     return <DashboardSkeleton withMenu={state.isAdmin || isActingAs() || rememberedRan(email)} />;
   }
 
+>>>>>>> feature/test-branch
   return (
-    <div className={`ae-app ae-shell${firstVisit ? ' solo' : ''}`}>
-      {!firstVisit && <Sidebar open={open} onClose={() => setOpen(false)} />}
+    <div className="ae-app ae-shell">
+      <Sidebar open={open} onClose={() => setOpen(false)} />
       <div className="ae-main">
-        <TopBar onMenu={firstVisit ? null : () => setOpen(v => !v)} onEnterAdminView={onEnterAdminView} />
+        <TopBar onMenu={() => setOpen(v => !v)} onEnterAdminView={onEnterAdminView} />
         {pass?.eligible && !lapsed && !isActingAs() && !passHidden && (() => {
           const all = state.results.aeoPrompts?.prompts || [];
           const openN = all.filter(p => !p.locked).length;

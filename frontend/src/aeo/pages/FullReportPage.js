@@ -86,7 +86,7 @@ function Header({ analysis, lastRun }) {
   );
 }
 
-function Scores({ analysis, prev }) {
+function Scores({ analysis, prev, da }) {
   // The first analysis with real answers isn't compared with an older estimated one: they measured different things.
   const firstReal = !!checkedLine(analysis) && !!prev && !checkedLine(prev);
   const before = firstReal ? null : prev;
@@ -98,7 +98,7 @@ function Scores({ analysis, prev }) {
   const answers = checkedAnswers(prompts);
   const cited = citedCount(prompts);
   const site = analysis.website;
-  const strength = site ? site.score : null;
+  const strength = site ? site.score : da?.current_da != null ? Number(da.current_da) : null;
   const citeTag = cited === 0 ? { label: 'None yet', color: RED } : cited / Math.max(answers, 1) < 0.25 ? { label: 'A few', color: AMBER } : { label: 'Often', color: GREEN };
   const tools = analysis.checked_engines?.length ? analysis.checked_engines : engineNames(analysis);
 
@@ -112,8 +112,8 @@ function Scores({ analysis, prev }) {
         <Stat label="AI answers with your link" value={cited} unit={` of ${answers}`} tag={citeTag}
           delta={since(cited, before ? citedCount(before.prompts) : null)} explain="How many AI answers gave people a link to your website." />
         <Stat label="Domain Authority" value={strength ?? '—'} unit="/100"
-          tag={strength == null ? null : band(strength, [20, 40], ['Needs work', 'Fair', 'Strong'], [AMBER, AMBER, GREEN])}
-          explain={site ? `${num(site.linking_sites)} website${site.linking_sites === 1 ? '' : 's'} link to you. Google and AI trust websites that others link to.` : 'Not measured yet. Run a new analysis to measure it.'} />
+          tag={strength == null ? null : band(strength, site ? [20, 40] : [40, 60], ['Needs work', 'Fair', 'Strong'], [AMBER, AMBER, GREEN])}
+          explain={site ? `${num(site.linking_sites)} website${site.linking_sites === 1 ? '' : 's'} link to you. Google and AI trust websites that others link to.` : 'How much Google and AI trust your website.'} />
       </div>
       <div className="fr-facts">
         <span><b>{prompts.filter(isReal).length}</b> questions checked</span>
@@ -172,25 +172,26 @@ function Competitors({ analysis }) {
   );
 }
 
-function Strength({ analysis }) {
+function Strength({ analysis, da }) {
   const site = analysis.website;
+  const score = site ? site.score : da?.current_da != null ? Number(da.current_da) : null;
   const links = (analysis.link_opportunities || []).slice(0, 5);
+  if (score == null && !links.length) return null;
   return (
     <Section id="fr-strength" title="Domain Authority" text="How much Google and AI trust your website. It grows when good websites link to yours.">
-      {site ? (
-        <div className="fr-grid three">
-          <Stat label="Your score" value={site.score} unit="/100" />
-          <Stat label="Websites that link to you" value={num(site.linking_sites)} />
-          <Stat label="Links to you in total" value={num(site.backlinks)} />
-        </div>
-      ) : <span className="dv-sub">Not measured yet. Run a new analysis to measure your website's strength.</span>}
+      <div className={site ? 'fr-grid three' : 'fr-grid'}>
+        <Stat label="Your score" value={score ?? '—'} unit="/100" />
+        {site && <Stat label="Websites that link to you" value={num(site.linking_sites)} />}
+        {site && <Stat label="Links to you in total" value={num(site.backlinks)} />}
+      </div>
       {links.length > 0 && (
         <div className="dv-col" style={{ gap: 6 }}>
           <span className="dv-h3">Websites that could link to you</span>
           <span className="dv-sub">They link to your competitors but not to you. Open each one, see where it mentions your competitor, and get listed the same way.</span>
           <ul className="fr-list">
-            {links.map(o => <li key={o.site}><span><a className="fr-link" href={siteUrl(o.site)} target="_blank" rel="noopener noreferrer">{o.site}</a>{o.links_to?.length ? <small className="dv-tiny" style={{ display: 'block' }}>Links to {o.links_to.slice(0, 2).join(', ')}</small> : null}</span></li>)}
+            {links.map(o => <li key={o.site}><span><a className="fr-link" href={siteUrl(o.site)} target="_blank" rel="noopener noreferrer">{o.site}</a>{o.links_to?.length ? <small className="dv-tiny" style={{ display: 'block' }}>Links to {o.links_to.slice(0, 2).join(', ')}</small> : null}</span><span>Domain Authority {o.score}</span></li>)}
           </ul>
+          {analysis.link_opportunities_total > links.length && <span className="dv-tiny">{num(analysis.link_opportunities_total)} websites found in total.</span>}
         </div>
       )}
       <GoButton to="da">See Domain Authority details</GoButton>
@@ -219,7 +220,6 @@ function Sources({ analysis }) {
         {sites.length > 0 && list(sites, 'Websites AI read', 'used')}
         {places.length > 0 && list(places, 'Places AI mentioned (directories, marketplaces)', 'mentioned')}
       </div>
-      <GoButton to="mentions">See the discussions, lists and directories where you can get listed</GoButton>
     </Section>
   );
 }
@@ -334,13 +334,15 @@ export function FullReportPage() {
     return <EmptyAnalysis title="Your full report will appear after your first analysis"
       text="We'll check how AI tools talk about your business, then put all your results on this one page." />;
   }
+  const da = state.results.domainAuthority || state.results.fullReport?.domain_authority_strategy;
+
   return (
     <div className="dv-page" data-testid="full-report">
       <Header analysis={analysis} lastRun={lastRun} />
-      <Scores analysis={analysis} prev={prev} />
+      <Scores analysis={analysis} prev={prev} da={da} />
       <Questions analysis={analysis} />
       <Competitors analysis={analysis} />
-      <Strength analysis={analysis} />
+      <Strength analysis={analysis} da={da} />
       <Sources analysis={analysis} />
       <Speed speed={speed} />
       <Checks checks={checks} />

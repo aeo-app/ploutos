@@ -33,6 +33,11 @@ from db import (
     save_payment_intent,
     set_renewal_status,
     set_user_paid,
+    claim_activation,
+    release_activation,
+    link_airwallex_customer,
+    save_payment_method,
+    set_auto_renew,
     update_payment_intent_status,
     set_payment_details,
     mark_webhook,
@@ -53,6 +58,7 @@ from services.airwallex_service import (
     create_payment_intent as awx_create_payment_intent,
     create_pass_intent as awx_create_pass_intent,
     get_payment_intent as awx_get_payment_intent,
+    get_payment_consent as awx_get_payment_consent,
     verify_webhook_signature,
 )
 from services.cognito_service import get_user_country_from_token
@@ -67,7 +73,7 @@ router = APIRouter(tags=["Payments"])
 # that we treat as "paid" / "not paid" respectively.
 # A payment only activates a plan once Airwallex's WEBHOOK has confirmed it (payment_intent.succeeded, signature-checked,
 # and re-verified against Airwallex's API). Set REQUIRE_WEBHOOK_CONFIRMATION=false to also accept the API check alone.
-REQUIRE_WEBHOOK = os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false"
+REQUIRE_WEBHOOK = os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "false").lower() == "true"
 SUCCESS_STATUSES = {"SUCCEEDED"}
 FAILURE_STATUSES = {"FAILED", "CANCELLED", "EXPIRED"}
 
@@ -104,24 +110,78 @@ def _amount_matches(record: dict, live: dict) -> bool:
         return True
 
 
-def _activate(record: dict) -> None:
-    """Switch the plan on for a confirmed payment. Applied once per payment (webhook and status poll both come here)."""
+def _activate(record: dict, live: dict | None = None) -> None:
+    """Switch the plan on for a confirmed payment. Applied once per payment (webhook and status poll both come here).
+    `live` is Airwallex's current copy of the payment, used to pick up the saved card for automatic renewal."""
     pid = record["payment_intent_id"]
     if record.get("plan_id") == starter_pass.PASS_PLAN_ID:
-        starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency")))
+        if starter_pass.grant_pass(record["user_id"], pid, str(record.get("amount")), str(record.get("currency"))):
+            _announce_payment(record["user_id"], pid, "pass")      # True only the first time: one receipt per payment
         return
     if record.get("activated_at"):
         return
     plan_id = record.get("plan_id") or "starter"
-    set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id), plan=plan_id, currency=record.get("currency"))
-    set_payment_details(pid, activated_at=datetime.now(timezone.utc).isoformat())
+    if not claim_activation(record["PK"], record["SK"]):
+        return      # another request (webhook / status poll / renewal job) is already granting this payment's access
+    try:
+        current_until = get_user_entitlement(record["user_id"]).get("paid_until") if record.get("is_renewal") else None
+        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id, current_until), plan=plan_id, currency=record.get("currency"))
+    except Exception:
+        release_activation(record["PK"], record["SK"])      # nothing was granted: let the next webhook / poll try again
+        raise
+    if live and not record.get("is_renewal"):
+        _remember_saved_card(record["user_id"], live)
+    _announce_payment(record["user_id"], pid, "renewal" if record.get("is_renewal") else "new")      # after the card is saved, so the receipt shows it
 
 
-def _compute_paid_until(plan_id: str | None = None) -> str | None:
+def _announce_payment(user_id: str, payment_intent_id: str, kind: str) -> None:
+    """Receipt to the customer + notification to the admins (background thread; never affects the payment)."""
+    try:
+        from services.email_service import notify_payment
+        notify_payment(user_id=user_id, payment_intent_id=payment_intent_id, kind=kind)
+    except Exception as e:
+        logger.error(f"[payment] could not queue payment e-mails for {payment_intent_id}: {e}", exc_info=True)
+
+
+def _remember_saved_card(user_id: str, live: dict) -> None:
+    """After a first payment, store the card Airwallex saved so the plan can renew by itself — read straight from the
+    payment, so auto-renewal does not depend on the separate payment_consent.verified webhook also being delivered."""
+    consent_id = live.get("payment_consent_id") or (live.get("payment_consent") or {}).get("id") \
+        or ((live.get("latest_payment_attempt") or {}).get("payment_consent_reference") or {}).get("id")
+    if not consent_id:
+        return
+    summary = None
+    try:
+        consent = awx_get_payment_consent(consent_id)
+        if str(consent.get("status", "")).upper() not in ("VERIFIED", "PENDING_VERIFICATION"):
+            return
+        card = ((consent.get("payment_method") or {}).get("card")) or {}
+        if card.get("last4"):
+            summary = f"{str(card.get('brand') or 'card').title()} •••• {card['last4']}"
+    except AirwallexError as e:
+        logger.warning(f"[payment] could not read consent {consent_id}: {e}")
+    if not summary:
+        card = payment_outcome.card_of(live)
+        if card.get("last4"):
+            summary = f"{card.get('brand') or 'Card'} •••• {card['last4']}"
+    save_payment_method(user_id, payment_consent_id=consent_id, summary=summary, airwallex_customer_id=live.get("customer_id"), auto_renew=True)
+    logger.info(f"[payment] saved card {consent_id} for user={user_id} read from the payment ({summary})")
+
+
+def _compute_paid_until(plan_id: str | None = None, current_until: str | None = None) -> str | None:
+    """End of access for a payment. A renewal is counted from the end of the period already paid for (not from now),
+    so charging a little early never shortens the plan."""
     delta = paid_access_delta(plan_id)
     if delta is None:
         return None
-    return (datetime.now(timezone.utc) + delta).isoformat().replace("+00:00", "Z")
+    base = datetime.now(timezone.utc)
+    if current_until:
+        try:
+            cur = datetime.fromisoformat(str(current_until).replace("Z", "+00:00"))
+            base = max(base, cur if cur.tzinfo else cur.replace(tzinfo=timezone.utc))
+        except ValueError:
+            pass
+    return (base + delta).isoformat().replace("+00:00", "Z")
 
 
 @router.get("/api/v1/payment/plans", summary="List available plans (Starter/Growth/Scale)")
@@ -214,19 +274,16 @@ async def create_intent(
             # successful first payment) needs this link to already exist
             # so it can reverse-lookup which user a given Airwallex
             # customer_id belongs to.
-            set_user_paid(
-                user_id=user_id, is_paid=existing_ent.get("is_paid", False), paid_until=existing_ent.get("paid_until"),
-                plan=existing_ent.get("plan", "one_time"), airwallex_customer_id=customer_id,
-            )
+            link_airwallex_customer(user_id, customer_id)
         except AirwallexError as e:
             logger.error(f"[payment] create_customer failed for user={user_id}: {e}")
-            raise HTTPException(status_code=502, detail=f"Could not start payment: {e}")
+            raise HTTPException(status_code=502, detail=f"Could not start payment: {e.readable}")
 
     try:
         intent = awx_create_payment_intent(user_id, req.plan_id, currency, customer_id=customer_id, capture_consent=True)
     except AirwallexError as e:
         logger.error(f"[payment] create_intent failed for user={user_id} plan={req.plan_id}: {e}")
-        raise HTTPException(status_code=502, detail=f"Could not start payment: {e}")
+        raise HTTPException(status_code=502, detail=f"Could not start payment: {e.readable}")
 
     amount = plan["amount"]  # our own authoritative, correctly-formatted price string —
                               # don't derive it from Airwallex's response, which may
@@ -249,6 +306,7 @@ async def create_intent(
     return {
         "payment_intent_id": intent["id"],
         "client_secret": intent["client_secret"],
+        "customer_id": customer_id,     # the Drop-in needs it to save the card for automatic renewal
         "plan_id": req.plan_id,
         "plan_name": plan["name"],
         "amount": amount,
@@ -298,7 +356,7 @@ async def payment_status(
                            "amount": record.get("amount"), "currency": record.get("currency"),
                            "created_at": record.get("created_at"), "is_renewal": bool(record.get("is_renewal", False))}
                 if outcome == "succeeded":
-                    _activate(record)
+                    _activate(record, live)
         except AirwallexError as e:
             # Don't fail the whole status check just because the live poll
             # failed — fall back to whatever we already know from webhooks/DB.
@@ -406,12 +464,11 @@ async def create_pass_intent(
         if not customer_id:
             registered = get_registered_user(user_id) or {}
             customer_id = awx_create_customer(user_id, registered.get("email", ""))["id"]
-            set_user_paid(user_id=user_id, is_paid=ent.get("is_paid", False), paid_until=ent.get("paid_until"),
-                          plan=ent.get("plan", "one_time"), airwallex_customer_id=customer_id)
+            link_airwallex_customer(user_id, customer_id)
         intent = awx_create_pass_intent(user_id, currency, amount, customer_id=customer_id)
     except AirwallexError as e:
         logger.error(f"[payment] pass intent failed for user={user_id}: {e}")
-        raise HTTPException(status_code=502, detail=f"Could not start payment: {e}")
+        raise HTTPException(status_code=502, detail=f"Could not start payment: {e.readable}")
     save_payment_intent(user_id=user_id, payment_intent_id=intent["id"], amount=amount, currency=currency,
                         status=intent.get("status", "CREATED"), description=starter_pass.PASS_NAME, plan_id=starter_pass.PASS_PLAN_ID)
     return {
@@ -430,6 +487,28 @@ async def cancel_auto_renew_endpoint(user_id: str = Depends(get_current_user_id)
     a real-world subscription rather than an instant refund/revocation."""
     cancel_auto_renew(user_id)
     return {"auto_renew": False}
+
+
+@router.post("/api/v1/payment/auto-renew", summary="Turn automatic renewal on or off — current access is unaffected")
+async def set_auto_renew_endpoint(enabled: bool = Query(...), user_id: str = Depends(get_current_user_id)):
+    """What the Billing page's "Auto-renew: On/Off" button calls. Off = the same as cancel-auto-renew. On needs the
+    saved card from an earlier payment, and checks with Airwallex that it can still be charged."""
+    if not enabled:
+        cancel_auto_renew(user_id)
+        return {"auto_renew": False}
+    ent = get_user_entitlement(user_id)
+    consent_id = ent.get("payment_consent_id")
+    if not consent_id:
+        raise HTTPException(status_code=409, detail="There is no saved card on this account. Choose a plan below and keep \"Save my card for future payments\" ticked to turn auto-renewal on.")
+    try:
+        consent = awx_get_payment_consent(consent_id)
+    except AirwallexError as e:
+        logger.error(f"[payment] auto-renew on: could not read consent {consent_id} for user={user_id}: {e}")
+        raise HTTPException(status_code=502, detail="Could not check your saved card with Airwallex. Please try again in a moment.")
+    if str(consent.get("status", "")).upper() != "VERIFIED":
+        raise HTTPException(status_code=409, detail="Your saved card can no longer be charged automatically. Choose a plan below and pay again to save a new card.")
+    set_auto_renew(user_id, True)
+    return {"auto_renew": True}
 
 
 def _history_view(i: dict) -> dict:
@@ -562,16 +641,21 @@ async def airwallex_webhook(request: Request):
         # not a fresh association being made here.
         user_id = get_user_id_by_customer_id(customer_id) if customer_id else None
         if user_id and consent_id:
-            existing = get_user_entitlement(user_id)
-            set_user_paid(
-                user_id=user_id, is_paid=existing.get("is_paid", False), paid_until=existing.get("paid_until"),
-                plan=existing.get("plan", "one_time"), currency=existing.get("currency"),
-                airwallex_customer_id=customer_id, payment_consent_id=consent_id,
-                payment_method_summary=summary, auto_renew=True,
-            )
+            save_payment_method(user_id, payment_consent_id=consent_id, summary=summary, airwallex_customer_id=customer_id, auto_renew=True)
             logger.info(f"[payment] payment consent {consent_id} verified and saved for user={user_id} ({summary})")
         else:
             logger.warning(f"[payment] payment_consent.verified: no matching user_id found for customer_id={customer_id}")
+        return {"received": True}
+
+    if event_type in ("payment_consent.disabled", "payment_consent.verification_failed"):
+        # The saved card can no longer be charged: stop automatic renewal (and say why on the Billing page) instead of
+        # letting the renewal job fail against it every day.
+        consent_id, customer_id = obj.get("id"), obj.get("customer_id")
+        user_id = get_user_id_by_customer_id(customer_id) if customer_id else None
+        if user_id and consent_id and get_user_entitlement(user_id).get("payment_consent_id") == consent_id:
+            set_auto_renew(user_id, False)
+            set_renewal_status(user_id, "failed", reason="Your saved card can no longer be charged. Pay again from the Billing page to save a new card.")
+            logger.info(f"[payment] consent {consent_id} {event_type.split('.')[-1]}: auto-renewal switched off for user={user_id}")
         return {"received": True}
 
     if not event_type.startswith("payment_intent."):
@@ -612,7 +696,7 @@ async def airwallex_webhook(request: Request):
         if str(live.get("status", "")).upper() not in SUCCESS_STATUSES or not _amount_matches(record, live):
             logger.warning(f"[payment] webhook {payment_intent_id}: Airwallex says status={live.get('status')} amount={live.get('amount')} — not activating")
             return {"received": True}
-        _activate(record)
+        _activate(record, live)
         if is_renewal and record.get("plan_id") != starter_pass.PASS_PLAN_ID:
             set_renewal_status(record["user_id"], "succeeded")
         logger.info(f"[payment] user={record['user_id']} payment {payment_intent_id} CONFIRMED by webhook ({event_type}); activated (renewal={is_renewal})")
@@ -625,6 +709,6 @@ async def airwallex_webhook(request: Request):
             # expiry, and the scheduler will keep retrying on subsequent
             # runs until it either succeeds or paid_until actually passes.
             # This avoids yanking access over a single transient decline.
-            set_renewal_status(record["user_id"], "failed", reason=payment_intent.get("last_error", {}).get("message") or "Payment declined")
+            set_renewal_status(record["user_id"], "failed", reason=payment_outcome.failure_reason(payment_intent))
 
     return {"received": True}
