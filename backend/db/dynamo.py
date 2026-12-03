@@ -1724,3 +1724,34 @@ def save_insight(user_id: str, kind: str, data: dict) -> None:
     except ClientError as e:
         logger.error(f"[dynamo] save_insight failed: {e.response['Error']}")
         raise
+
+
+def update_insight(user_id: str, kind: str, change, attempts: int = 10) -> Optional[dict]:
+    """Read one insight, let `change(data)` edit it, write it back. `change` gets None when there is none yet and returns
+    the data to write, or None to write nothing. Two processes changing the same insight at once never lose each other's
+    edits: the later write is refused and `change` runs again on the newer copy."""
+    table = _get_table()
+    key = {"PK": _pk(user_id), "SK": _insight_sk(kind)}
+    for _ in range(attempts):
+        item = table.get_item(Key=key, ConsistentRead=True).get("Item")
+        raw = item.get("data") if item else None
+        new = change(json.loads(raw) if isinstance(raw, str) else None)
+        if new is None:
+            return None
+        put = {"Item": {**key, "user_id": user_id, "data": json.dumps(new, default=str), "updated_at": _now_iso(),
+                        "rev": int(item.get("rev", 0)) + 1 if item else 1}}
+        if not item:
+            put["ConditionExpression"] = "attribute_not_exists(PK)"
+        elif "rev" in item:
+            put["ConditionExpression"] = "rev = :rev"
+            put["ExpressionAttributeValues"] = {":rev": item["rev"]}
+        else:   # written by save_insight, which keeps no revision
+            put["ConditionExpression"] = "attribute_exists(PK) AND attribute_not_exists(rev)"
+        try:
+            table.put_item(**put)
+            return new
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                logger.error(f"[dynamo] update_insight failed: {e.response['Error']}")
+                raise
+    raise RuntimeError(f"update_insight: {kind} kept changing, gave up after {attempts} attempts")

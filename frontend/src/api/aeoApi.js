@@ -102,6 +102,11 @@ export const aeoApi = {
   // What has already been generated (content plans, blogs, pages, calendars). Read-only; drives "Your next steps".
   contentStatus: () => call("GET", "/content-status"),
   analysisQuota: () => call("GET", "/analysis-quota"),
+  // The free guided trial: each step's status and result; POST starts it or carries on with unfinished steps
+  trial:       () => call("GET", "/trial"),
+  startTrial:  (req) => call("POST", "/trial", req),
+  // The customer's pick in the trial: { question } after the AI check, then { topic } after the content plan
+  trialChoice: (req) => call("POST", "/trial/choice", req),
   // Brand kit — logo + contact details printed on every generated image / Short
   getBrand:    () => call("GET", "/brand"),
   saveBrand:   (b) => call("PUT", "/brand", b),

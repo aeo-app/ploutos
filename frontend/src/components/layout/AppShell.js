@@ -42,6 +42,29 @@ export function AppShell({ children, profile, onEnterAdminView }) {
   const [passHidden, setPassHidden] = useState(false);   // the Starter Pass offer, hidden for this visit only
   const { state, setRequest, setResultKey, clearPaymentRequired, toast, setAdmin, setPage } = useApp();
   const { lapsed, lapseReason, pass } = usePayment();
+  const { auth } = useAuth();
+  const email = auth.user?.email;
+  const { analysis, lastRun, hasRun } = useAeo();
+  const [analysisRestored, setAnalysisRestored] = useState(false);
+  const [waitedLong, setWaitedLong] = useState(false);
+  const ran = !!analysis || !!lastRun || hasRun === true;
+  // Known once the account turns out to have no analysis, or its latest one has been loaded back (or failed to).
+  const ready = !!analysis || hasRun === false || analysisRestored || waitedLong;
+  const onHome = state.page === 'home';
+  // The free trial is part of that first step, so it is shown the same way.
+  const onFirstStep = onHome || state.page === 'trial';
+  // Before the first analysis every menu page would only say "run your analysis first", so the dashboard shows
+  // just that step. The menu comes back once results exist; other pages (Billing via Upgrade) keep it as a way back.
+  const firstVisit = onFirstStep && ready && !ran && !state.isAdmin && !isActingAs();
+
+  useEffect(() => {
+    const t = setTimeout(() => setWaitedLong(true), DASHBOARD_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (!ready || !email) return;
+    try { localStorage.setItem(ranKey(email), ran ? '1' : '0'); } catch { /* storage blocked */ }
+  }, [ready, ran, email]);
   const passPrice = usePassPrice();
 
   // Checked once on load — a SCHEDULED post can fail overnight when the
@@ -202,6 +225,10 @@ export function AppShell({ children, profile, onEnterAdminView }) {
     // real page refresh is the only thing that wipes state.results anyway.
     // eslint-disable-next-line
   }, []);
+
+  if (onFirstStep && !ready) {
+    return <DashboardSkeleton withMenu={state.isAdmin || isActingAs() || rememberedRan(email)} />;
+  }
 
   return (
     <div className="ae-app ae-shell">

@@ -260,6 +260,7 @@ from routers.social_publish_router import router as social_publish_router
 from routers.article_router import router as article_router
 from routers.aeo_router import router as aeo_router
 from routers.admin_aeo_router import router as admin_aeo_router
+from routers.trial_router import router as trial_router
 from routers.insights_router import router as insights_router
 from routers.places_router import router as places_router
 
@@ -274,6 +275,7 @@ app.include_router(social_publish_router)
 app.include_router(article_router)
 app.include_router(aeo_router)
 app.include_router(admin_aeo_router)
+app.include_router(trial_router)
 app.include_router(insights_router)
 app.include_router(places_router)
 
