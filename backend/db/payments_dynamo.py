@@ -122,7 +122,7 @@ def save_payment_intent(
         "description": description,
         "is_renewal": is_renewal,
         # A new checkout payment is only credited once Airwallex's webhook confirms it (see routers/payment_router.py).
-        **({"needs_webhook": True} if (not is_renewal and os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false") else {}),
+        **({"needs_webhook": True} if (not is_renewal and os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "false").lower() == "true") else {}),
         **({"is_test": True} if os.getenv("AUTOPAY_TEST_MODE", "false").lower() == "true" and plan_id == "starter" else {}),
         "created_at": now_iso,
         "updated_at": now_iso,

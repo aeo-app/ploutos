@@ -56,6 +56,7 @@ class CreatePaymentIntentRequest(BaseModel):
 class PaymentIntentResponse(BaseModel):
     payment_intent_id: str
     client_secret: str
+    customer_id: Optional[str] = None
     plan_id: str
     plan_name: str
     amount: str

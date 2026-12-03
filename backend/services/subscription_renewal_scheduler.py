@@ -29,9 +29,10 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 
-from db import (get_user_entitlement, claim_activation, release_activation, list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid,
+from db import (list_user_payments, get_user_entitlement, claim_activation, release_activation, list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid,
                 update_payment_intent_status)
 from db.dynamo import _pk
+from services.airwallex_service import get_payment_intent as awx_get_payment_intent
 from services import payment_outcome
 from services.airwallex_service import (
     AirwallexError,
@@ -104,6 +105,61 @@ def _should_skip(entitlement: dict) -> str | None:
     return None
 
 
+def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict, pk: str, sk: str) -> None:
+    """Extend access for a renewal payment that has been paid — exactly once, however many of (this job, the webhook)
+    notice it. Counted from the end of the period already paid for."""
+    if not claim_activation(pk, sk):
+        return
+    try:
+        current = get_user_entitlement(user_id).get("paid_until") or entitlement.get("paid_until")
+        set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id, current), plan=plan_id, currency=currency)
+    except Exception:
+        release_activation(pk, sk)
+        raise
+
+
+def _reconcile_pending_renewal(user_id: str, entitlement: dict) -> str:
+    """A renewal is recorded as 'pending' but nothing has settled it (its webhook has not come). Before this user can be
+    charged again, ask Airwallex what happened to that payment and handle it first.
+    Returns 'handled' (settled one way or the other — do not charge now), 'waiting' (still processing — do not charge),
+    or 'none' (no earlier renewal payment found to check)."""
+    last = next((p for p in list_user_payments(user_id, limit=10) if p.get("is_renewal")), None)
+    if not last:
+        return "none"
+    intent_id = last["payment_intent_id"]
+    try:
+        live = awx_get_payment_intent(intent_id)
+    except AirwallexError as e:
+        logger.warning(f"[renewal] user={user_id} could not check pending renewal {intent_id}: {e} — not charging again")
+        return "waiting"
+    status = str(live.get("status", "")).upper()
+    outcome = payment_outcome.outcome_of(live, RENEWAL_SUCCESS_STATUSES, {"FAILED", "CANCELLED", "EXPIRED"})
+    plan_id = last.get("plan_id") or entitlement.get("plan") or "starter"
+    currency = (last.get("currency") or entitlement.get("currency") or PAYMENT_CURRENCY).upper()
+    _set_status(intent_id, status)
+    if outcome == "succeeded":
+        try:
+            paid_ok = abs(float(live.get("amount")) - float(last.get("amount"))) < 0.005 if live.get("amount") is not None else True
+        except (TypeError, ValueError):
+            paid_ok = True
+        if not paid_ok:
+            logger.warning(f"[renewal] user={user_id} pending renewal {intent_id}: amount mismatch — not activating")
+            return "waiting"
+        _grant_renewal(user_id, plan_id, currency, entitlement, last["PK"], last["SK"])
+        set_renewal_status(user_id, "succeeded")
+        logger.info(f"[renewal] user={user_id} pending renewal {intent_id} had succeeded — activated, no new charge")
+        return "handled"
+    if outcome == "failed" or status in ("REQUIRES_CUSTOMER_ACTION", "REQUIRES_PAYMENT_METHOD"):
+        reason = payment_outcome.failure_reason(live) if outcome == "failed" else \
+            "Your bank needs you to confirm this payment. Please pay again from the Billing page to renew."
+        set_payment_details(intent_id, failure_reason=reason)
+        set_renewal_status(user_id, "failed", reason=reason)     # retried later through the normal failed-retry wait
+        logger.warning(f"[renewal] user={user_id} pending renewal {intent_id} ended as {status}: {reason}")
+        return "handled"
+    logger.info(f"[renewal] user={user_id} renewal {intent_id} is still {status} — not charging again")
+    return "waiting"
+
+
 def process_due_renewals() -> int:
     """Returns how many renewal attempts were made this run (successes
     and failures both count — this is a "how much work happened" metric
@@ -115,6 +171,13 @@ def process_due_renewals() -> int:
     for entitlement in due:
         user_id = entitlement["user_id"]
         skip = _should_skip(entitlement)
+        if str(entitlement.get("renewal_status") or "").lower() == "pending" and skip in (None, "a renewal charge is still pending"):
+            # Never charge again on top of an unsettled renewal: find out what happened to it first.
+            verdict = _reconcile_pending_renewal(user_id, entitlement)
+            if verdict != "none":
+                continue
+            if skip:
+                continue
         if skip:
             if skip != "not due yet":
                 logger.info(f"[renewal] user={user_id} skipped: {skip}")
@@ -162,14 +225,7 @@ def process_due_renewals() -> int:
                 set_payment_details(intent["id"], card_brand=card.get("brand"), card_last4=card.get("last4"))
 
             if outcome == "succeeded":
-                # claim_activation: only one of (this job, the webhook) may extend access for this payment
-                if claim_activation(_pk(user_id), record_sk):
-                    try:
-                        current = get_user_entitlement(user_id).get("paid_until") or entitlement.get("paid_until")
-                        set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id, current), plan=plan_id, currency=currency)
-                    except Exception:
-                        release_activation(_pk(user_id), record_sk)
-                        raise
+                _grant_renewal(user_id, plan_id, currency, entitlement, _pk(user_id), record_sk)
                 set_renewal_status(user_id, "succeeded")
                 logger.info(f"[renewal] user={user_id} renewed successfully, plan={plan_id}, {amount} {currency}")
             elif outcome == "failed" or status in ("REQUIRES_CUSTOMER_ACTION", "REQUIRES_PAYMENT_METHOD"):

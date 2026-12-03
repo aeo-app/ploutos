@@ -39,6 +39,11 @@ async def lifespan(app: FastAPI):
             "relying on IAM role (correct for EC2/ECS/Lambda; set creds for local dev)"
         )
 
+    # Payments: without this secret every Airwallex webhook is rejected (401) — card-saved / consent events never land.
+    if not os.getenv("AIRWALLEX_WEBHOOK_SECRET"):
+        logger.error("[startup] AIRWALLEX_WEBHOOK_SECRET is not set — every Airwallex webhook will be rejected. "
+                     "Copy the secret of the LIVE webhook for /api/v1/payment/webhook from the Airwallex dashboard.")
+
     # Insights page: website speed tests use Google PageSpeed Insights (free, needs a key).
     if not os.getenv("PAGESPEED_API_KEY"):
         logger.warning("[startup] PAGESPEED_API_KEY not set — website speed tests on the Insights page will fail")

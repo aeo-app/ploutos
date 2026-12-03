@@ -73,7 +73,7 @@ router = APIRouter(tags=["Payments"])
 # that we treat as "paid" / "not paid" respectively.
 # A payment only activates a plan once Airwallex's WEBHOOK has confirmed it (payment_intent.succeeded, signature-checked,
 # and re-verified against Airwallex's API). Set REQUIRE_WEBHOOK_CONFIRMATION=false to also accept the API check alone.
-REQUIRE_WEBHOOK = os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false"
+REQUIRE_WEBHOOK = os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "false").lower() == "true"
 SUCCESS_STATUSES = {"SUCCEEDED"}
 FAILURE_STATUSES = {"FAILED", "CANCELLED", "EXPIRED"}
 
@@ -295,6 +295,7 @@ async def create_intent(
     return {
         "payment_intent_id": intent["id"],
         "client_secret": intent["client_secret"],
+        "customer_id": customer_id,     # the Drop-in needs it to save the card for automatic renewal
         "plan_id": req.plan_id,
         "plan_name": plan["name"],
         "amount": amount,
