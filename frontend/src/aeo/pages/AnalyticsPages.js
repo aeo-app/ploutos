@@ -9,7 +9,9 @@ import { PromptsView } from '../PromptsView';
 import { ManageAccounts } from '../ManageAccounts';
 import { useSocialChannels } from '../social';
 import { usePayment } from '../../context/PaymentContext';
+import { isActingAs } from '../../api/seoApi';
 import { ENGINES, hostOf } from '../utils';
+import { TrialStrip } from './TrialPage';
 
 const ENG_COLOR = ['#10a37f', '#1f8a9e', '#4f7cf7', '#ea4335'];
 
@@ -65,21 +67,57 @@ function RunningCard() {
 }
 
 function FirstRun() {
-  const { state } = useApp();
-  const { runAnalysis, quota } = useAeo();
+  const { state, setPage, toast } = useApp();
+  const { runAnalysis, quota, trial, startTrial } = useAeo();
+  const [starting, setStarting] = useState(false);
   const locked = !!quota && quota.can_run === false;
   const co = state.request.company_name || 'your business';
-  const gets = [['eye', 'AI visibility score'], ['users', 'Competitors AI recommends'], ['lightbulb', 'Ideas to improve']];
+  // New accounts are offered the free guided trial first; once it exists, the full analysis comes next.
+  const offerTrial = trial?.status === 'none' && trial.eligible && !isActingAs();
+  const hadTrial = !!trial && !['none', 'unknown'].includes(trial.status);
+  const openTrial = () => { setPage('trial'); window.scrollTo(0, 0); };
+  const beginTrial = async () => {
+    setStarting(true);
+    try {
+      await startTrial(false);
+      openTrial();
+    } catch (e) {
+      if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not start the trial. Please try again.' });
+    } finally {
+      setStarting(false);
+    }
+  };
+  const gets = offerTrial
+    ? [['eye', 'Your AI visibility score'], ['users', 'Who AI recommends instead of you'], ['lightbulb', 'A content plan and a blog'], ['sparkles', 'A poster and a reel with your logo']]
+    : [['eye', 'AI visibility score'], ['users', 'Competitors AI recommends'], ['lightbulb', 'Ideas to improve']];
+  const lead = offerTrial
+    ? 'Start with a free, guided trial on your own website. We ask ChatGPT, Claude, Gemini and Google AI Overviews real questions your customers ask. You pick one, and we make a content plan, a blog, a poster and a reel for it.'
+    : hadTrial
+      ? 'Your trial results are saved. Now run your full analysis: it checks more of the questions your customers ask, measures your website strength and opens your whole dashboard.'
+      : "We'll ask ChatGPT, Claude, Gemini and Google AI Overviews the questions people ask about businesses like yours, check whether they recommend you, show who they suggest instead, and give you simple ideas to get mentioned more.";
   return (
     <div className="dv-card dv-state" data-testid="first-run">
       <div className="dv-col" style={{ flex: 1, gap: 16, maxWidth: 540 }}>
-        <div className="dv-tile"><Icon name="search" size={24} /></div>
+        <div className="dv-tile"><Icon name={offerTrial ? 'sparkles' : 'search'} size={24} /></div>
         <h2>Let's see how AI tools talk about {co}</h2>
-        <p className="dv-lead">We'll ask ChatGPT, Claude, Gemini and Google AI Overviews the questions people ask about businesses like yours, check whether they recommend you, show who they suggest instead, and give you simple ideas to get mentioned more.</p>
-        <div className="dv-row-c" style={{ paddingTop: 8, gap: 16, flexWrap: 'wrap' }}>
-          <button type="button" className="dv-btn primary xl" disabled={locked} onClick={runAnalysis} data-testid="run-first"><Icon name="play" size={16} />Run my first analysis</button>
-          <span className="dv-tiny"><Icon name="clock" size={14} /> Takes 2–3 minutes</span>
+        <p className="dv-lead">{lead}</p>
+        {/* Hidden, not removed, until we know about the trial: the buttons appear once, in place. */}
+        <div className="dv-row-c" style={{ paddingTop: 8, gap: 16, flexWrap: 'wrap', visibility: trial ? 'visible' : 'hidden' }}>
+          {offerTrial ? (
+            <>
+              <button type="button" className="dv-btn primary xl" disabled={starting} onClick={beginTrial} data-testid="start-trial"><Icon name="sparkles" size={16} />{starting ? 'Starting…' : 'Start my free trial'}</button>
+              <span className="dv-tiny"><Icon name="clock" size={14} /> About 5 minutes</span>
+            </>
+          ) : (
+            <>
+              <button type="button" className="dv-btn primary xl" disabled={locked} onClick={runAnalysis} data-testid="run-first"><Icon name="play" size={16} />{hadTrial ? 'Run my full analysis' : 'Run my first analysis'}</button>
+              {hadTrial
+                ? <button type="button" className="dv-btn" style={{ height: 46 }} onClick={openTrial} data-testid="see-trial">{trial.status === 'running' || trial.waiting_for ? 'Continue my trial' : 'See trial results'}</button>
+                : <span className="dv-tiny"><Icon name="clock" size={14} /> Takes 2–3 minutes</span>}
+            </>
+          )}
         </div>
+        {offerTrial && <button type="button" className="dv-link" style={{ alignSelf: 'flex-start' }} disabled={locked} onClick={runAnalysis} data-testid="run-first">Skip the trial and run my full analysis</button>}
         {locked && <span className="dv-tiny">An analysis can be run once every {quota.interval_days || 30} days.</span>}
       </div>
       <div className="dv-col" style={{ flex: 1, gap: 12 }}>
@@ -147,6 +185,7 @@ export function DashboardPage() {
   return (
     <div className="dv-page">
       <CompanyStrip />
+      {(loading || analysis) && <TrialStrip />}
       {loading ? <RunningCard /> : !analysis ? <FirstRun /> : (
         <>
           <OverviewCard />

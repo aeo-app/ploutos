@@ -310,6 +310,7 @@ MAX_RIVALS = 6
 def run_aeo_analysis(
     req: AeoPromptsRequest, usage_tracker: TokenUsageTracker | None = None, is_paid: bool = True,
     on_progress: Optional[Callable[[int, int], None]] = None,
+    question_count: Optional[int] = None, measure_sites: bool = True, keyword_sink: Optional[dict] = None,
 ) -> tuple[AeoPromptsResponse, dict]:
     """The questions people ask AI about this kind of business, each asked to every ready AI tool for real.
 
@@ -317,7 +318,7 @@ def run_aeo_analysis(
     (services/ai_checks). Free accounts get real checks on the questions they can see, paid accounts on all.
     Returns the dashboard result and the real answers (saved so customers can read them).
     """
-    n = PAID_PROMPT_COUNT if is_paid else FREE_PREVIEW_PROMPTS
+    n = question_count or (PAID_PROMPT_COUNT if is_paid else FREE_PREVIEW_PROMPTS)
     domain = _domain_of(req.url)
     custom = list(req.extra_prompts)
     taken = {t.lower() for t in custom}
@@ -332,6 +333,9 @@ def run_aeo_analysis(
         checks = run_checks(custom + [q["text"] for q in questions], req.company_name, domain, req.market,
                             usage_tracker=usage_tracker, on_progress=on_progress)
         volumes = lookup.result()
+    if keyword_sink is not None:
+        for q in questions:
+            keyword_sink[q["text"]] = [{"keyword": k, "searches": volumes.get(clean_keyword(k), 0)} for k in q["keywords"]]
     summary = summarize(checks, req.company_name, domain)
     not_checked = [None] * len(ENGINES)
 
@@ -348,7 +352,7 @@ def run_aeo_analysis(
 
     checked_engines = [e for e in ENGINES if any(c.engine == e and c.reading for c in checks)]
     competitors = _competitors(req, domain, summary)
-    website, links, links_total = _measure_websites(domain, competitors, is_paid)
+    website, links, links_total = _measure_websites(domain, competitors, is_paid) if measure_sites else (None, [], 0)
     result = AeoPromptsResponse(
         company=req.company_name, market=req.market, industry=req.industry,
         prompts=custom_rows + rows,

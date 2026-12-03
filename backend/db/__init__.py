@@ -52,6 +52,7 @@ from .dynamo import (
     AeoStateTooLargeError,
     get_insight,
     save_insight,
+    update_insight,
 )
 from .payments_dynamo import (
     save_payment_intent,
@@ -82,6 +83,7 @@ __all__ = [
     "AeoStateTooLargeError",
     "get_insight",
     "save_insight",
+    "update_insight",
     "save_analysis",
     "get_analysis",
     "list_analyses",
