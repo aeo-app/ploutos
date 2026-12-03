@@ -114,9 +114,30 @@ def answers_doc(checks: list[Check]) -> dict:
     return stored
 
 
+def _find_rival(name: str, domain: str, rivals: list[Rival], by_host: dict[str, Rival], by_name: dict[str, Rival]) -> Rival:
+    # AI links a business in one answer and only names it in another; both are the same rival.
+    host, key = host_of(domain), name_key(name)
+    r = by_host.get(host) if host else None
+    if r is None and key in by_name:
+        same = by_name[key]
+        if not host or not same.domain:     # same name on two different websites stays two businesses
+            r = same
+    if r is None:
+        r = Rival(name=name, domain=domain)
+        rivals.append(r)
+    if host and not r.domain:
+        r.domain = domain
+    if host:
+        by_host.setdefault(host, r)
+    by_name.setdefault(key, r)
+    return r
+
+
 def summarize(checks: list[Check], company: str, domain: str) -> Summary:
     cells: dict[str, list[Optional[int]]] = defaultdict(lambda: [None] * len(ENGINES))
-    rivals: dict[str, Rival] = {}
+    rivals: list[Rival] = []
+    by_host: dict[str, Rival] = {}
+    by_name: dict[str, Rival] = {}
     platforms, sources = Counter(), Counter()
     per_engine: dict[str, Counter] = defaultdict(Counter)
     checked = mentioned = linked = mine = total = 0
@@ -134,20 +155,23 @@ def summarize(checks: list[Check], company: str, domain: str) -> Summary:
         for s in c.answer.sources:
             if s.host:
                 sources[s.host] += 1
+        counted: set[int] = set()
         for b in c.reading.businesses:
             if b.kind == "platform":
                 platforms[b.name] += 1
             if b.kind != "competitor" or is_customer_name(b.name, b.domain, company, domain):
                 continue
-            key = host_of(b.domain) or name_key(b.name)
-            r = rivals.setdefault(key, Rival(name=b.name, domain=b.domain))
+            r = _find_rival(b.name, b.domain, rivals, by_host, by_name)
+            if id(r) in counted:                # named and linked in the same answer: one mention
+                continue
+            counted.add(id(r))
             r.answers += 1
             r.questions.add(c.question)
             r.engines[c.engine] += 1
             per_engine[c.engine][r.name] += 1
             total += 1
 
-    ranked = sorted(rivals.values(), key=lambda r: -r.answers)
+    ranked = sorted(rivals, key=lambda r: -r.answers)
     return Summary(
         cells=dict(cells),
         checked_answers=checked,
