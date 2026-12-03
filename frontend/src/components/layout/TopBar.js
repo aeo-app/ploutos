@@ -13,6 +13,7 @@ const META = {
   aeoCompetitors: ['Competitors', 'Who AI engines recommend in your category'],
   da:             ['Domain Authority', 'Your website strength and the websites that could link to you'],
   mentions:       ['Get Listed', 'Discussions, posts, lists and directories AI reads, and how to get on them'],
+  trial:          ['Your free trial', 'A short, guided look at what AEO-APP does for your business'],
   insights:       ['Insights', 'Real measurements of your website, from Google'],
   profile:        ['Company Profile', 'Your logo, contact details and company photos'],
   aeoSeo:         ['SEO Strategy', 'Rank higher on Google for a keyword'],
@@ -105,7 +106,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
   return (
     <header className="ae-head">
       <div className="ae-head-l">
-        <button className="ae-menu" onClick={onMenu} aria-label="Toggle menu">☰</button>
+        {onMenu && <button className="ae-menu" onClick={onMenu} aria-label="Toggle menu">☰</button>}
         <div className="ae-head-t"><h1>{title}</h1><span className="ae-head-sub">{sub}</span></div>
       </div>
       <div className="ae-head-r">

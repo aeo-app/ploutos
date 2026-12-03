@@ -8,6 +8,7 @@ import { StrategyAeoPage, BlogsAeoPage, CalendarAeoPage } from './aeo/pages/Cont
 import { InsightsPage } from './aeo/pages/InsightsPage';
 import { FullReportPage } from './aeo/pages/FullReportPage';
 import { MentionsPage } from './aeo/pages/MentionsPage';
+import { TrialPage } from './aeo/pages/TrialPage';
 import { CompetitorsPage }     from './pages/CompetitorsPage';
 import { KeywordsPage }        from './pages/KeywordsPage';
 import { ContentStrategyPage } from './pages/ContentStrategyPage';
@@ -24,6 +25,7 @@ export const APP_PAGES = {
   aeoCompetitors: CompetitorsAeoPage,
   da:             DomainAuthorityAeoPage,
   mentions:       MentionsPage,
+  trial:          TrialPage,
   insights:       InsightsPage,
   profile:        CompanyAeoPage,
   aeoStrategy:    StrategyAeoPage,

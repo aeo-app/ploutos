@@ -107,9 +107,11 @@ export function AppShell({ children, profile, onEnterAdminView }) {
   // Known once the account turns out to have no analysis, or its latest one has been loaded back (or failed to).
   const ready = !!analysis || hasRun === false || analysisRestored || waitedLong;
   const onHome = state.page === 'home';
+  // The free trial is part of that first step, so it is shown the same way.
+  const onFirstStep = onHome || state.page === 'trial';
   // Before the first analysis every menu page would only say "run your analysis first", so the dashboard shows
   // just that step. The menu comes back once results exist; other pages (Billing via Upgrade) keep it as a way back.
-  const firstVisit = onHome && ready && !ran && !state.isAdmin && !isActingAs();
+  const firstVisit = onFirstStep && ready && !ran && !state.isAdmin && !isActingAs();
 
   useEffect(() => {
     const t = setTimeout(() => setWaitedLong(true), DASHBOARD_WAIT_MS);
@@ -281,7 +283,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
     // eslint-disable-next-line
   }, []);
 
-  if (onHome && !ready) {
+  if (onFirstStep && !ready) {
     return <DashboardSkeleton withMenu={state.isAdmin || isActingAs() || rememberedRan(email)} />;
   }
 

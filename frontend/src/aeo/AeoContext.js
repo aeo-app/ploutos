@@ -53,6 +53,25 @@ export function AeoProvider({ children }) {
   const contentRef = useRef(content);
   contentRef.current = content;
 
+  // The free trial: { status: 'none', eligible } before it starts, then its steps and results. null until loaded.
+  const [trial, setTrial] = useState(null);
+  const loadTrial = useCallback(() => aeoApi.trial()
+    .then(t => { setTrial(t); return t; })
+    .catch(() => { setTrial(t => t || { status: 'unknown' }); return null; }), []);
+  const startTrial = useCallback(async (withoutLogo = false) => {
+    const r = state.request;
+    const t = await withTokenExpiry(aeoApi.startTrial({
+      company_name: r.company_name, url: r.url, market: r.market || 'Global', industry: r.industry || 'General', without_logo: !!withoutLogo,
+    }), { goScreen, logout });
+    setTrial(t);
+    return t;
+  }, [state.request, goScreen, logout]);
+  const chooseTrial = useCallback(async (pick) => {
+    const t = await withTokenExpiry(aeoApi.trialChoice(pick), { goScreen, logout });
+    setTrial(t);
+    return t;
+  }, [goScreen, logout]);
+
   // Upgrading earns one fresh analysis: re-check the limit as soon as the account becomes paid.
   useEffect(() => { loadQuota(); }, [isPaid, passActive, loadQuota]);
 
@@ -60,6 +79,7 @@ export function AeoProvider({ children }) {
   useEffect(() => {
     let off = false;
     loadQuota();
+    loadTrial();
     aeoApi.teamIndex().then(d => { if (!off && d) setTeam({ blogs: d.blogs || [], social: d.social || [], strategy: d.strategy || [] }); }).catch(() => {});
     aeoApi.getBrand().then(d => { if (!off && d) setBrandState({ loaded: true, complete: !!d.complete, missing: d.missing || [], data: d.brand || {}, found: null }); }).catch(() => { if (!off) setBrandState(b => ({ ...b, loaded: true })); });
     aeoApi.getState()
@@ -426,6 +446,7 @@ export function AeoProvider({ children }) {
   const brandCall = async (promise) => applyBrand(await withTokenExpiry(promise, { goScreen, logout }));
   const saveBrand = (b) => brandCall(aeoApi.saveBrand(b));
   const uploadLogo = (file) => brandCall(aeoApi.uploadLogo(file));
+  const refreshBrand = () => brandCall(aeoApi.getBrand());
   const [detecting, setDetecting] = useState(false);
   const detectBrand = async () => {
     setDetecting(true);
@@ -462,9 +483,10 @@ export function AeoProvider({ children }) {
     quota, analysis, rawAnalysis, restorePrompt, setCompanyPhotos, prev, lastRun, hasRun, saved, savedLoaded, team, content, busy, loading: !!state.loading.aeoPrompts,
     addPrompt, removePrompt, addCompetitor, removeCompetitor, togglePrompt, clearSelection, setSelectedPrompts, runAnalysis,
     loadStrategy, loadSeoStrategy, loadSeoContent, peekSeoStrategy, loadSocial, socialKey, loadBlogDraft, openBlogDraft, editBlog, addBlogTopic, removeBlogTopic, editPost, refreshTeamWork, linkSocial, unlinkSocial, setBlogState, setBlogStates, setPostState, setPostStates,
-    brand, detecting, saveBrand, uploadLogo, detectBrand, adoptSiteLogo, setCalendarKeywords, setCalendarStart, suggestKeywords, siteKeywords,
+    brand, detecting, saveBrand, uploadLogo, refreshBrand, detectBrand, adoptSiteLogo, setCalendarKeywords, setCalendarStart, suggestKeywords, siteKeywords,
+    trial, loadTrial, startTrial, chooseTrial,
     // eslint-disable-next-line
-  }), [analysis, rawAnalysis, prev, lastRun, hasRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch, promptContent, loadContents, makeContent, openBlogDraft]);
+  }), [analysis, rawAnalysis, prev, lastRun, hasRun, saved, savedLoaded, team, content, busy, brand, state.loading.aeoPrompts, runAnalysis, generate, patch, promptContent, loadContents, makeContent, openBlogDraft, trial, loadTrial, startTrial, chooseTrial]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
