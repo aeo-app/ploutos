@@ -19,6 +19,7 @@ const FEATURE_LABEL = {
   competitors: 'competitor analysis', keywords: 'keyword data', profile: 'company profiles',
   domainAuthority: 'domain authority strategy', fullReport: 'the full report',
   aeoPrompts: 'the full prompt list', aeoStrategy: 'content strategies', aeoBlog: 'blog drafts', aeoSocial: 'social posts',
+  mentions: 'every place to get listed',
 };
 
 // Backend analysis_type (snake_case, saved to DynamoDB) -> frontend result

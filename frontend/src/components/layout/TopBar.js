@@ -12,6 +12,7 @@ const META = {
   aeoPrompts:     ['Prompts', 'What people ask AI about your business'],
   aeoCompetitors: ['Competitors', 'Who AI engines recommend in your category'],
   da:             ['Domain Authority', 'Your website strength and the websites that could link to you'],
+  mentions:       ['Get Listed', 'Discussions, posts, lists and directories AI reads, and how to get on them'],
   insights:       ['Insights', 'Real measurements of your website, from Google'],
   profile:        ['Company Profile', 'Your logo, contact details and company photos'],
   aeoSeo:         ['SEO Strategy', 'Rank higher on Google for a keyword'],

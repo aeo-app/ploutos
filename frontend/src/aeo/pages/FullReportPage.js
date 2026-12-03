@@ -219,6 +219,7 @@ function Sources({ analysis }) {
         {sites.length > 0 && list(sites, 'Websites AI read', 'used')}
         {places.length > 0 && list(places, 'Places AI mentioned (directories, marketplaces)', 'mentioned')}
       </div>
+      <GoButton to="mentions">See the discussions, lists and directories where you can get listed</GoButton>
     </Section>
   );
 }
