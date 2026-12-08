@@ -17,6 +17,8 @@ class UserSummary(BaseModel):
     is_admin: bool = False
     is_paid: bool = False
     paid_until: Optional[str] = None
+    auto_renew: bool = False                      # a saved card will be charged automatically at paid_until
+    next_payment_date: Optional[str] = None       # the next automatic charge (None: free, or auto-renewal is off)
     next_analysis_date: Optional[str] = None
 
 

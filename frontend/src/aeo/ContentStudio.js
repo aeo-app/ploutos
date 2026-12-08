@@ -67,7 +67,7 @@ function Paras({ text }) {
   ));
 }
 
-function useCopy() {
+export function useCopy() {
   const { toast } = useApp();
   return async (text) => {
     try {
@@ -79,7 +79,7 @@ function useCopy() {
   };
 }
 
-function Part({ letter, title, copy, children }) {
+export function Part({ letter, title, copy, children }) {
   const doCopy = useCopy();
   return (
     <div className="ae-cs-part">
@@ -141,7 +141,7 @@ function AfterPublish() {
   );
 }
 
-function ContentView({ c }) {
+export function ContentView({ c }) {
   const { toast } = useApp();
   const doCopy = useCopy();
   const address = addressOf(c);

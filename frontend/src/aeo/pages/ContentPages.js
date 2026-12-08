@@ -7,6 +7,7 @@ import { isActingAs, getActAs } from '../../api/seoApi';
 import { adminApi } from '../../api/adminApi';
 import { aeoApi } from '../../api/aeoApi';
 import { downloadImage } from '../../api/downloadImage';
+import { exportCalendarDocx } from '../calendarDocx';
 import { useAeo } from '../AeoContext';
 import { useConnectProgress } from '../useConnectProgress';
 import { clearConnectInProgress } from '../../utils/oauthReturn';
@@ -349,6 +350,7 @@ function CalendarBlock({ t }) {
   const { plan: payPlan } = usePayment();
   const [channel, setChannel] = useState('fb');
   const [calFilter, setCalFilter] = useState('all');
+  const [exporting, setExporting] = useState(null);   // { done, total } while the month is being written to a Word file
   const [pstat, setPstat] = useState(null);   // can posters be created for this month, and when does the next generation open
   const [wantPosters, setWantPosters] = useState(false);   // a week is created only after a new calendar is made, or when the customer selects Generate
   const [cycleSel, setCycleSel] = useState(null);
@@ -739,6 +741,65 @@ function CalendarBlock({ t }) {
   const builtFrom = data.keywords || saved.calendar_keywords || [];
   const fullPrompt = (k) => (saved.selected_prompts || []).find(p => String(p).toLowerCase().startsWith(String(k).toLowerCase())) || k;
   const builtFromPrompts = builtFrom.length > 0 && builtFrom.every(k => fullPrompt(k) !== k || /\?\s*$/.test(k) || String(k).trim().split(/\s+/).length >= 6);
+  /** Month report: per channel, how many posters / reels were created and how many are posted, scheduled or not posted. */
+  const report = (() => {
+    const rows = CHANNELS.map(c => {
+      const items = all.filter(p => p.c.id === c.id);
+      const r = { id: c.id, name: c.name, planned: items.length, posters: 0, reels: 0, published: 0, scheduled: 0, notPosted: 0, notCreated: 0 };
+      items.forEach(p => {
+        const made = hasMedia(p);
+        if (made) { if (p.reel) r.reels += 1; else r.posters += 1; } else r.notCreated += 1;
+        if (p.st.published) r.published += 1;
+        else if (p.st.sched_at && p.st.sched_id) r.scheduled += 1;
+        else r.notPosted += 1;
+      });
+      return r;
+    }).filter(r => r.planned > 0);
+    const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+    return { rows, total: { planned: sum('planned'), posters: sum('posters'), reels: sum('reels'), published: sum('published'), scheduled: sum('scheduled'), notPosted: sum('notPosted'), notCreated: sum('notCreated') } };
+  })();
+  /** The whole month (all 4 weeks, every channel) as one Word document: posters, reel covers + links, captions, hashtags, dates and times. */
+  const exportWord = async () => {
+    if (exporting) return;
+    const entries = groups.map(g => {
+      const first = g.items[0], withMedia = g.items.find(hasMedia) || first;
+      const sched = g.items.map(p => p.st.sched_at).filter(Boolean).sort()[0];
+      const pub = firstPub(g);
+      const when = pub || sched;
+      const w = Math.min(3, Math.floor(g.offset / 7));
+      return {
+        week: w + 1, weekRange: `${fmtDate(addDays(start, w * 7), { day: 'numeric', month: 'short' })} – ${fmtDate(addDays(start, w * 7 + 6), { day: 'numeric', month: 'short' })}`,
+        dateLabel: fmtDate(when ? new Date(when) : g.d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+        timeLabel: tileTime(g), timeNote: pub ? 'published' : sched ? 'scheduled' : 'suggested time — not scheduled yet',
+        status: statusOf(g).label, reel: g.reel, platforms: g.items.map(p => p.c.name),
+        platformStatus: g.items.map(p => ({ name: p.c.name, posted: !!p.st.published, label: p.st.published ? `Posted ${fmtWhen(p.st.pub_at)}` : p.st.sched_at && p.st.sched_id ? `Not posted yet — scheduled ${fmtWhen(p.st.sched_at)}` : hasMedia(p) ? 'Not posted — ready to schedule' : 'Not posted — not created yet' })),
+        heading: g.reel ? (first.post.title || '').trim() : '',
+        captions: g.items.map(p => ({ platform: p.c.name, text: [p.post.text, p.post.cta].map(x => (x || '').trim()).filter(Boolean).join('\n\n'), tags: (p.post.tags || '').trim() })),
+        mediaUrl: g.reel ? (withMedia.st.vid || '') : (withMedia.st.img || ''),
+        thumbUrl: g.reel ? (withMedia.st.vthumb || '') : (withMedia.st.img || ''),
+      };
+    });
+    if (!entries.length) { toast({ type: 'info', message: 'There are no posts in this month to export yet.' }); return; }
+    setExporting({ done: 0, total: entries.length });
+    try {
+      const safe = String(brand).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'company';
+      // Routes to a picture, tried in order: our storage (as the customer or, for an admin, on their behalf), a signed link, then a server-side fetch.
+      const routes = [
+        (u) => (acting ? adminApi.downloadBlob(getActAs(), u) : aeoApi.downloadBlob(u)),
+        async (u) => { const r = await (acting ? adminApi.imageUrl(getActAs(), u) : aeoApi.imageUrl(u)); const x = await fetch(r.url); if (!x.ok) throw new Error('http'); return x.blob(); },
+        (u) => aeoApi.proxyBlob(u),
+      ];
+      const res = await exportCalendarDocx({
+        routes,
+        company: brand, range: `${fmtDate(start, { day: 'numeric', month: 'long' })} – ${fmtDate(monthEnd, { day: 'numeric', month: 'long', year: 'numeric' })}`,
+        report, entries, fileName: `${safe}-social-calendar-${isoDate(start)}.docx`,
+        onProgress: (done, total) => setExporting({ done, total }),
+      });
+      toast(res && res.missing ? { type: 'info', message: `Your calendar was downloaded, but ${res.missing} picture${res.missing === 1 ? '' : 's'} could not be loaded and ${res.missing === 1 ? 'is' : 'are'} marked in the document.` } : { type: 'success', message: 'Your calendar was downloaded as a Word document.' });
+    } catch (e) {
+      if (e?.code !== 'TokenExpired') toast({ type: 'error', message: 'Could not create the Word document. Please try again.' });
+    } finally { setExporting(null); }
+  };
   const itemState = (p) => (p.st.published ? `● Published ${fmtWhen(p.st.pub_at)}` : p.st.sched_at && p.st.sched_id ? `🗓 ${fmtWhen(p.st.sched_at)}` : hasMedia(p) ? 'Ready to schedule' : 'Not created yet');
 
   return (
@@ -749,7 +810,10 @@ function CalendarBlock({ t }) {
       <section className="ae-card ae-calcard">
         <div className="ae-calhead">
           <div className="ae-col" style={{ gap: 4 }}><span className="ae-eyebrow p">Social media calendar</span><h2 className="lg">{fmtDate(start, { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, MONTH_DAYS - 1), { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div>
-          {monthNav}
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="ae-btn sm" data-testid="export-docx" disabled={!!exporting} onClick={exportWord} title="Download the whole month — posters, reels, captions, dates, times and the month report — as a Word document">{exporting ? `Creating Word file… ${exporting.done}/${exporting.total}` : '⬇ Download month (Word)'}</button>
+            {monthNav}
+          </div>
         </div>
         {groups.some(g => g.items.some(p => p.st.needs_reconnect && !p.st.published)) && (
           <div className="ae-note" role="status" style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: 8, padding: '8px 12px' }}>

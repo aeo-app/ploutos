@@ -336,6 +336,24 @@ def remove_user_from_group(username: str, group_name: str = ADMIN_GROUP_NAME) ->
         raise _map_error(e)
 
 
+def delete_user_by_sub(sub: str) -> bool:
+    """Permanently deletes the Cognito account whose `sub` is given. Returns False when there is no such account
+    (already deleted), True when one was deleted."""
+    _require_config()
+    client = _get_client()
+    try:
+        users = client.list_users(UserPoolId=POOL_ID, Filter=f'sub = "{sub}"', Limit=1).get("Users", [])
+        if not users:
+            return False
+        client.admin_delete_user(UserPoolId=POOL_ID, Username=users[0]["Username"])
+        logger.warning(f"[cognito] deleted account {users[0]['Username']} (sub={sub})")
+        return True
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "UserNotFoundException":
+            return False
+        raise _map_error(e)
+
+
 def list_users_in_group(group_name: str = ADMIN_GROUP_NAME) -> list[dict]:
     """Returns Cognito's raw user records for everyone in the group —
     mainly useful for reconciling the DynamoDB registry against the

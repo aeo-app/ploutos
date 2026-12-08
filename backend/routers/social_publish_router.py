@@ -889,6 +889,13 @@ async def publish(req: PublishRequest, user_id: str = Depends(get_current_user_i
         results=results,
     )
     logger.info(f"[social-publish] immediate publish {schedule_id} for user={user_id}: {overall_status} ({successes}/{len(results)} succeeded)")
+    if successes:
+        try:
+            from services.email_service import notify_post_published
+            notify_post_published(user_id=user_id, platforms=[r["platform"] for r in results if r.get("success")], caption=req.caption,
+                                  image_url=image_url, is_reel=bool(req.video_url), how="now")
+        except Exception as e:  # noqa: BLE001 — a mail problem must never fail a publish
+            logger.warning(f"[social-publish] could not queue the published-post email: {e}")
 
     return PublishResponse(results=results)
 

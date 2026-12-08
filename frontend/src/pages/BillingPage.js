@@ -28,8 +28,6 @@ export function BillingPage() {
   const { goScreen, logout } = useAuth();
   const authCtx = { goScreen, logout };
   const [detailPayment, setDetailPayment] = useState(null);
-  const [togglingRenew, setTogglingRenew] = useState(false);
-  const [renewToggleError, setRenewToggleError] = useState(null);
 
   const [catalog, setCatalog] = useState(null);
   const [history, setHistory] = useState(null);
@@ -96,18 +94,6 @@ export function BillingPage() {
     setCheckoutResult(null);
   };
 
-  const handleToggleAutoRenew = async () => {
-    setTogglingRenew(true);
-    setRenewToggleError(null);
-    try {
-      await withTokenExpiry(paymentApi.setAutoRenew(!autoRenew), authCtx);
-      await refresh();
-    } catch (e) {
-      if (e?.code !== 'TokenExpired') setRenewToggleError(e.message || 'Could not update auto-renewal.');
-    } finally {
-      setTogglingRenew(false);
-    }
-  };
 
   const pollForConfirmation = async (paymentIntentId) => {
     setCheckoutStage('confirming'); setCheckoutError(null);
@@ -184,22 +170,18 @@ export function BillingPage() {
 
         <Card className={s.summaryCard}>
           <span className={s.label}>Payment method</span>
-          {paymentMethodSummary ? (
+          {(paymentMethodSummary || autoRenew) ? (
             <div className={s.paymentMethodRow}>
-              <span className={s.paymentMethodValue}>💳 {paymentMethodSummary}</span>
-              <button
-                type="button" className={s.autoRenewToggleBtn}
-                disabled={togglingRenew}
-                onClick={handleToggleAutoRenew}
-                title={autoRenew ? 'Turn off automatic renewal' : 'Turn on automatic renewal'}
-              >
-                {togglingRenew ? '…' : autoRenew ? 'Auto-renew: On' : 'Auto-renew: Off'}
-              </button>
+              <span className={s.paymentMethodValue}>💳 {paymentMethodSummary || 'Card saved with Airwallex'}</span>
+              {autoRenew && <span className={s.statusText}>Auto-renewal: On</span>}
             </div>
           ) : (
-            <span className={s.statusText}>No saved payment method yet.</span>
+            <span className={s.statusText}>
+              {isPaid
+                ? `No card is saved, so this plan will not renew by itself${paidUntil ? ` — it ends on ${formatDate(paidUntil)}` : ''}. Choose a plan below and keep “Save my card for future payments” ticked to turn on automatic renewal.`
+                : 'No saved payment method yet.'}
+            </span>
           )}
-          {renewToggleError && <div className={s.errorBox}>{renewToggleError}</div>}
         </Card>
       </div>
 

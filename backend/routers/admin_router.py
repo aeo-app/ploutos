@@ -14,6 +14,7 @@ revises the specific post/blog accordingly, admin reviews before it's saved.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -93,6 +94,12 @@ def _to_blog_detail(analysis_id: str, user_id: str, item: Optional[dict]) -> Adm
 
 
 # ── Users ────────────────────────────────────────────────────────────────────
+def _renewal_fields(entitlement: dict, active_paid: bool) -> dict:
+    """Next payment = the date the plan is paid until (paid users only)."""
+    auto = bool(active_paid and entitlement.get("auto_renew") and entitlement.get("payment_consent_id"))
+    return {"auto_renew": auto, "next_payment_date": entitlement.get("paid_until") if active_paid else None}
+
+
 @router.get("/users", response_model=UserListResponse, summary="List every registered user")
 async def list_users(admin_id: str = Depends(require_admin)):
     """
@@ -140,6 +147,7 @@ async def list_users(admin_id: str = Depends(require_admin)):
             is_admin=db_is_admin(u["user_id"]),
             is_paid=is_user_paid(u["user_id"]),
             paid_until=entitlement.get("paid_until"),
+            **_renewal_fields(entitlement, active_paid),
             next_analysis_date=next_analysis_date,
         ))
     return UserListResponse(users=summaries)
@@ -201,11 +209,35 @@ async def set_user_admin(user_id: str, req: SetAdminRequest, admin_id: str = Dep
         company_name=u.get("company_name", ""), domain=u.get("domain", ""),
         created_at=u.get("created_at", ""), is_admin=req.is_admin, is_paid=is_user_paid(user_id),
         paid_until=entitlement.get("paid_until"),
+        **_renewal_fields(entitlement, is_user_paid(user_id)),
         next_analysis_date=next_analysis_date,
     )
 
 
 # ── Scheduling (relocation social media calendars) ──────────────────────────
+@router.delete("/users/{user_id}", summary="Permanently delete a user and everything stored about them (database, S3 files, Cognito account)")
+async def delete_user(user_id: str, confirm: bool = False, admin_id: str = Depends(require_admin)):
+    """Irreversible. Requires ?confirm=true so it can never happen by a stray request; the admin screen asks first."""
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Deleting a user is permanent. Send confirm=true to continue.")
+    if user_id == admin_id:
+        raise HTTPException(status_code=400, detail="You can't delete your own account.")
+    from services.user_deletion_service import DeletionError, delete_everything
+    users = {u["user_id"]: u for u in list_all_users()}
+    target = users.get(user_id)
+    if target is None and user_id in ("REGISTRY", "SCHEDULED_QUEUE", "PAGE_INVITE"):
+        raise HTTPException(status_code=400, detail="That is not a customer id.")
+    if target and db_is_admin(user_id):
+        raise HTTPException(status_code=400, detail="This user is an admin. Remove their admin access first, then delete them.")
+    try:
+        done = await asyncio.to_thread(delete_everything, user_id)
+    except DeletionError as e:
+        logger.error(f"[admin] delete user={user_id} failed at {e.step}: {e} (done so far: {e.done})")
+        raise HTTPException(status_code=502, detail=f"Deleting stopped at the {e.step} step ({e}). Nothing is lost by trying again.")
+    logger.warning(f"[admin] {admin_id} deleted user={user_id} email={(target or {}).get('email', '')}")
+    return {"deleted": True, "user_id": user_id, "removed": done}
+
+
 @router.get(
     "/users/{user_id}/calendars",
     response_model=AdminCalendarListResponse,

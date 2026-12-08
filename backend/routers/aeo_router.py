@@ -691,6 +691,21 @@ def social_posts(req: AeoSocialRequest, user_id: str = Depends(get_current_user_
                 save_aeo_state(user_id, AeoState(**st).model_dump())
     except Exception as e:  # noqa: BLE001 — never fail a generation over this
         logger.info(f"[aeo] could not remember calendar keywords: {e}")
+    # A calendar that was really generated just now (not one read back from storage): tell the customer and the admins.
+    if will_build and not getattr(res, "cached", False):
+        try:
+            from services.email_service import notify_calendar_generated
+            posts = [p for items in (res.channels or {}).values() for p in items]
+            def _count(kind_is_reel: bool) -> int:      # the same core item on several channels is one poster / reel
+                sel = [p for p in posts if (getattr(p, "kind", "poster") == "reel") == kind_is_reel]
+                cores = {getattr(p, "core", None) for p in sel if getattr(p, "core", None) is not None}
+                return len(cores) if cores else len(sel)
+            notify_calendar_generated(
+                user_id=user_id, cycle=int(getattr(res, "cycle", req.cycle) or 0), keywords=clean_keywords(getattr(res, "keywords", [])),
+                posters=_count(False), reels=_count(True), channels=list((res.channels or {}).keys()),
+                company_name=req.company_name, domain=req.url)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[aeo] could not queue the calendar email: {e}")
     return res
 
 
@@ -1161,6 +1176,54 @@ def image_download(body: dict, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(status_code=404, detail="Image not found")
     data, ctype, name = got
     return Response(content=data, media_type=ctype, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+_PROXY_MAX_BYTES = 15 * 1024 * 1024
+
+
+def _public_https_url(url: str) -> bool:
+    """True only for an https URL whose host resolves to public addresses (blocks internal/metadata endpoints)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url)
+        if u.scheme != "https" or not u.hostname or (u.port not in (None, 443)):
+            return False
+        infos = socket.getaddrinfo(u.hostname, 443, proto=socket.IPPROTO_TCP)
+        return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@router.post("/image-proxy", summary="Fetch a public image (e.g. a poster hosted elsewhere) so the browser can put it in an export")
+def image_proxy(body: dict, user_id: str = Depends(get_current_user_id)):
+    import requests
+    url = str((body or {}).get("url") or "").strip()[:2000]
+    for _ in range(4):                                   # follow a few redirects, checking every hop
+        if not _public_https_url(url):
+            raise HTTPException(status_code=400, detail="That image address cannot be fetched.")
+        try:
+            r = requests.get(url, timeout=15, stream=True, allow_redirects=False, headers={"User-Agent": "AEO-APP image fetch"})
+        except requests.RequestException as e:
+            raise HTTPException(status_code=502, detail=f"Could not fetch the image: {e.__class__.__name__}")
+        if r.is_redirect and r.headers.get("Location"):
+            from urllib.parse import urljoin
+            url = urljoin(url, r.headers["Location"]); r.close(); continue
+        break
+    else:
+        raise HTTPException(status_code=502, detail="Too many redirects.")
+    if r.status_code != 200:
+        r.close(); raise HTTPException(status_code=404, detail="Image not found")
+    ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if not ctype.startswith("image/"):
+        r.close(); raise HTTPException(status_code=415, detail="That address is not an image.")
+    data = b""
+    for chunk in r.iter_content(65536):
+        data += chunk
+        if len(data) > _PROXY_MAX_BYTES:
+            r.close(); raise HTTPException(status_code=413, detail="The image is too large.")
+    return Response(content=data, media_type=ctype)
 
 
 @router.get("/team-index", summary="Which prompts have content our team created or edited for this customer")

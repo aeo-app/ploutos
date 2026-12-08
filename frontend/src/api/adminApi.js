@@ -70,6 +70,8 @@ async function uploadReq(path, file, fields) {
 
 export const adminApi = {
   listUsers: () => req("GET", "/admin/users"),
+  // Permanent: removes the user's database records, S3 files and Cognito account. The server also requires confirm=true.
+  deleteUser: (userId) => req("DELETE", `/admin/users/${encodeURIComponent(userId)}?confirm=true`),
   setAdmin: (userId, isAdmin) => req("POST", `/admin/users/${encodeURIComponent(userId)}/set-admin`, { is_admin: isAdmin }),
 
   listUserCalendars: (userId) => req("GET", `/admin/users/${encodeURIComponent(userId)}/calendars`),

@@ -100,7 +100,7 @@ def save_payment_intent(
     description: str = "",
     plan_id: Optional[str] = None,
     is_renewal: bool = False,
-) -> None:
+) -> str:
     """Create (or overwrite, on retry) the transaction record for one
     Airwallex PaymentIntent. `is_renewal` distinguishes an automatic,
     merchant-initiated renewal charge from a customer-present checkout —
@@ -122,7 +122,7 @@ def save_payment_intent(
         "description": description,
         "is_renewal": is_renewal,
         # A new checkout payment is only credited once Airwallex's webhook confirms it (see routers/payment_router.py).
-        **({"needs_webhook": True} if (not is_renewal and os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "true").lower() != "false") else {}),
+        **({"needs_webhook": True} if (not is_renewal and os.getenv("REQUIRE_WEBHOOK_CONFIRMATION", "false").lower() == "true") else {}),
         **({"is_test": True} if os.getenv("AUTOPAY_TEST_MODE", "false").lower() == "true" and plan_id == "starter" else {}),
         "created_at": now_iso,
         "updated_at": now_iso,
@@ -130,9 +130,37 @@ def save_payment_intent(
     try:
         table.put_item(Item=_to_dynamo(item))
         logger.info(f"[payments_dynamo] saved payment_intent={payment_intent_id} user={user_id} plan={plan_id} status={status} is_renewal={is_renewal}")
+        return item["SK"]
     except ClientError as e:
         logger.error(f"[payments_dynamo] save_payment_intent failed: {e.response['Error']}")
         raise
+
+
+def claim_activation(pk: str, sk: str) -> bool:
+    """Atomically mark a payment as "access granted". True for exactly one caller: the webhook, the status poll and the
+    renewal job can all try to activate the same payment, and only the first may extend access (a renewal now
+    extends from the end of the paid period, so applying it twice would give a free period)."""
+    try:
+        _get_payments_table().update_item(
+            Key={"PK": pk, "SK": sk},
+            UpdateExpression="SET activated_at = :t",
+            ConditionExpression="attribute_not_exists(activated_at)",
+            ExpressionAttributeValues={":t": _now_iso()},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        logger.error(f"[payments_dynamo] claim_activation failed: {e.response['Error']}")
+        raise
+
+
+def release_activation(pk: str, sk: str) -> None:
+    """Undo claim_activation when granting access then failed, so the next webhook/poll can try again."""
+    try:
+        _get_payments_table().update_item(Key={"PK": pk, "SK": sk}, UpdateExpression="REMOVE activated_at")
+    except ClientError as e:
+        logger.error(f"[payments_dynamo] release_activation failed: {e.response['Error']}")
 
 
 def get_payment_intent(payment_intent_id: str) -> Optional[dict]:
@@ -304,7 +332,7 @@ def set_user_paid(
     existing = get_user_entitlement(user_id)
     # paid_since = when this stretch of paid access began (a free user upgrading, or someone coming back after
     # access lapsed). Renewals keep it. The analysis limit uses it to give one fresh run after upgrading.
-    paid_since = existing.get("paid_since")
+    lapsed = False
     if is_paid:
         lapsed = not existing.get("is_paid")
         until = existing.get("paid_until")
@@ -314,40 +342,67 @@ def set_user_paid(
                 lapsed = (u if u.tzinfo else u.replace(tzinfo=timezone.utc)) < datetime.now(timezone.utc)
             except ValueError:
                 pass
-        if lapsed:
-            paid_since = _now_iso()
-    item = {
-        "PK": _pk(user_id),
-        "SK": _entitlement_sk(),
-        "user_id": user_id,
-        "is_paid": is_paid,
-        "paid_until": paid_until,
-        "plan": plan,
-        "currency": currency if currency is not None else existing.get("currency"),
-        "airwallex_customer_id": airwallex_customer_id if airwallex_customer_id is not None else existing.get("airwallex_customer_id"),
-        "payment_consent_id": payment_consent_id if payment_consent_id is not None else existing.get("payment_consent_id"),
-        "payment_method_summary": payment_method_summary if payment_method_summary is not None else existing.get("payment_method_summary"),
-        # Defaults to False for a BRAND NEW entitlement record only — once
-        # a record exists, its own stored value is preserved unless this
-        # call explicitly says otherwise. Turned on by the payment_consent.verified
-        # webhook once a real, chargeable consent exists; turned off by
-        # cancel_auto_renew (see below) — "cancelled" in the product sense
-        # IS auto_renew=False here, not a separate field, since there is
-        # no other distinct state a "cancelled" subscription needs beyond
-        # "don't attempt future automatic charges for it".
-        "auto_renew": auto_renew if auto_renew is not None else existing.get("auto_renew", False),
-        "renewal_status": existing.get("renewal_status"),  # only set_renewal_status touches this
-        "renewal_failure_reason": existing.get("renewal_failure_reason"),
-        "last_renewal_attempt_at": existing.get("last_renewal_attempt_at"),
-        "paid_since": paid_since,
-        "updated_at": _now_iso(),
+    # An UPDATE of only the fields given (never a whole-item overwrite): two webhooks for the same payment
+    # (payment_intent.succeeded and payment_consent.verified) arrive within milliseconds of each other, and a
+    # read-then-overwrite let the second one erase what the first had just written (e.g. the activation).
+    sets = {
+        "user_id": user_id, "is_paid": is_paid, "paid_until": paid_until, "plan": plan, "updated_at": _now_iso(),
     }
+    optional = {
+        "currency": currency, "airwallex_customer_id": airwallex_customer_id, "payment_consent_id": payment_consent_id,
+        "payment_method_summary": payment_method_summary, "auto_renew": auto_renew,
+    }
+    sets.update({k: v for k, v in optional.items() if v is not None})
+    if lapsed:
+        sets["paid_since"] = _now_iso()
+    _update_entitlement(user_id, sets, defaults={"auto_renew": False})
+    logger.info(f"[payments_dynamo] entitlement updated user={user_id} is_paid={is_paid} paid_until={paid_until}")
+
+
+def _update_entitlement(user_id: str, sets: dict, defaults: Optional[dict] = None) -> None:
+    """SET just these attributes on the user's entitlement item (creating it if needed). `defaults` are written
+    only when the attribute does not exist yet."""
+    table = _get_payments_table()
+    names, values, parts = {}, {}, []
+    for i, (k, v) in enumerate(sets.items()):
+        names[f"#a{i}"], values[f":v{i}"] = k, _to_dynamo({"x": v})["x"]
+        parts.append(f"#a{i} = :v{i}")
+    for j, (k, v) in enumerate((defaults or {}).items()):
+        if k in sets:
+            continue
+        names[f"#d{j}"], values[f":d{j}"] = k, _to_dynamo({"x": v})["x"]
+        parts.append(f"#d{j} = if_not_exists(#d{j}, :d{j})")
     try:
-        table.put_item(Item=_to_dynamo(item))
-        logger.info(f"[payments_dynamo] entitlement updated user={user_id} is_paid={is_paid} paid_until={paid_until}")
+        table.update_item(
+            Key={"PK": _pk(user_id), "SK": _entitlement_sk()},
+            UpdateExpression="SET " + ", ".join(parts),
+            ExpressionAttributeNames=names, ExpressionAttributeValues=values,
+        )
     except ClientError as e:
-        logger.error(f"[payments_dynamo] set_user_paid failed: {e.response['Error']}")
+        logger.error(f"[payments_dynamo] entitlement update failed: {e.response['Error']}")
         raise
+
+
+def link_airwallex_customer(user_id: str, airwallex_customer_id: str) -> None:
+    """Remember which Airwallex customer belongs to this user (before the first payment, so webhooks can find them).
+    Touches nothing else on the entitlement."""
+    _update_entitlement(user_id, {"user_id": user_id, "airwallex_customer_id": airwallex_customer_id, "updated_at": _now_iso()},
+                        defaults={"is_paid": False, "auto_renew": False})
+
+
+def save_payment_method(user_id: str, *, payment_consent_id: str, summary: Optional[str] = None,
+                        airwallex_customer_id: Optional[str] = None, auto_renew: bool = True) -> None:
+    """Store the saved card (consent) and switch auto-renewal on. Touches only these fields — never access or plan."""
+    sets = {"user_id": user_id, "payment_consent_id": payment_consent_id, "auto_renew": auto_renew, "updated_at": _now_iso()}
+    if summary:
+        sets["payment_method_summary"] = summary
+    if airwallex_customer_id:
+        sets["airwallex_customer_id"] = airwallex_customer_id
+    _update_entitlement(user_id, sets, defaults={"is_paid": False})
+
+
+def set_auto_renew(user_id: str, enabled: bool) -> None:
+    _update_entitlement(user_id, {"auto_renew": bool(enabled), "updated_at": _now_iso()}, defaults={"is_paid": False})
 
 
 def cancel_auto_renew(user_id: str) -> None:
@@ -396,11 +451,15 @@ def get_user_id_by_customer_id(airwallex_customer_id: str) -> Optional[str]:
     per user, at first-payment time."""
     table = _get_payments_table()
     try:
-        resp = table.scan(
-            FilterExpression=Attr("SK").eq(_entitlement_sk()) & Attr("airwallex_customer_id").eq(airwallex_customer_id)
-        )
-        items = resp.get("Items", [])
-        return _from_dynamo(items[0]).get("user_id") if items else None
+        kwargs = {"FilterExpression": Attr("SK").eq(_entitlement_sk()) & Attr("airwallex_customer_id").eq(airwallex_customer_id)}
+        while True:       # a filtered Scan returns one 1 MB page at a time: keep going until the customer is found
+            resp = table.scan(**kwargs)
+            items = resp.get("Items", [])
+            if items:
+                return _from_dynamo(items[0]).get("user_id")
+            if not resp.get("LastEvaluatedKey"):
+                return None
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     except ClientError as e:
         logger.error(f"[payments_dynamo] get_user_id_by_customer_id failed: {e.response['Error']}")
         raise
@@ -416,8 +475,14 @@ def list_users_due_for_renewal(within_hours: int = 24) -> list[dict]:
     table = _get_payments_table()
     cutoff = (datetime.now(timezone.utc) + timedelta(hours=within_hours)).isoformat().replace("+00:00", "Z")
     try:
-        resp = table.scan(FilterExpression=Attr("SK").eq(_entitlement_sk()))
-        items = [_from_dynamo(i) for i in resp.get("Items", [])]
+        items = []
+        kwargs = {"FilterExpression": Attr("SK").eq(_entitlement_sk())}
+        while True:       # every page — otherwise customers beyond the first 1 MB are never renewed
+            resp = table.scan(**kwargs)
+            items += [_from_dynamo(i) for i in resp.get("Items", [])]
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
         due = []
         for item in items:
             if not item.get("auto_renew") or not item.get("payment_consent_id"):

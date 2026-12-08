@@ -257,7 +257,7 @@ export function NextStepsCard({ soc, onManage, onChoose }) {
   const doneCount = ready ? steps.filter(s => s.done).length : 0;
   const nextIdx = ready ? steps.findIndex(s => !s.done) : -1;
   const more = [
-    { id: 'aeoSeo', icon: 'search', title: 'Google SEO strategy', text: seoN ? `Made for ${plural(seoN, 'keyword')}` : 'A 4-week plan to rank on Google for one keyword.' },
+    { id: 'aeoSeo', icon: 'search', title: 'Google SEO strategy', text: seoN ? `Made for ${plural(seoN, 'keyword')}` : 'Pages and articles to rank on Google for one keyword.' },
     { id: 'insights', icon: 'activity', title: 'Website insights', text: 'Real measurements of your website, from Google.' },
     { id: 'report', icon: 'chart-column', title: 'Full report', text: 'All your results on one page, ready to share.' },
   ];

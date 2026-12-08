@@ -84,5 +84,4 @@ export const paymentApi = {
   /** The pass price for this account's country: { currency, amount, eligible, ... } */
   getPass: () => get(`/payment/pass?country=${encodeURIComponent(getBrowserCountry())}`),
   /** @param {boolean} enabled */
-  setAutoRenew: (enabled) => post(`/payment/auto-renew?enabled=${enabled}`),
 };

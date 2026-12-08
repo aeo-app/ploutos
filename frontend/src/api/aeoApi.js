@@ -98,6 +98,7 @@ export const aeoApi = {
   putState:    (patch) => call("PUT", "/state", patch),
   imageUrl:    (url) => call("POST", "/image-url", { url }),
   downloadBlob:(url) => fetchImageBlob("/aeo/image-download", { url }),
+  proxyBlob:   (url) => fetchImageBlob("/aeo/image-proxy", { url }),   // any public https image (e.g. hosted outside our bucket)
   editPost:    (prompt, channel, index, post, cycle = 0) => call("PUT", "/social-post", { prompt, channel, index, post, cycle }),
   teamIndex:   () => call("GET", "/team-index"),
   // What has already been generated (content plans, blogs, pages, calendars). Read-only; drives "Your next steps".

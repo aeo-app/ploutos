@@ -64,6 +64,14 @@ def execute_post(post: dict, manual: bool = False) -> dict:
         post["user_id"], todo, post["image_url"], post["caption"],
         cta_url=post.get("cta_url") or None, video_url=post.get("video_url") or None, title=post.get("title") or None,
     )
+    newly_ok = [r["platform"] for r in fresh if r.get("success")]
+    if newly_ok:      # tell the customer and the admins; only the platforms that went live in THIS run, so a retry never repeats an earlier one
+        try:
+            from services.email_service import notify_post_published
+            notify_post_published(user_id=post["user_id"], platforms=newly_ok, caption=post.get("caption") or "", image_url=post.get("image_url") or "",
+                                  is_reel=bool(post.get("video_url")), how="now" if manual else "scheduled")
+        except Exception as e:  # noqa: BLE001 — a mail problem must never stop a post
+            logger.warning(f"[scheduler] could not queue the published-post email: {e}")
     by_platform = dict(prior)
     for r in fresh:
         by_platform[r["platform"]] = r

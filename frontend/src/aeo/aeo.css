@@ -727,3 +727,21 @@
   .ae-mn-top { flex-direction: column; }
   .ae-mn-badges { justify-content: flex-start; }
 }
+
+/* SEO strategy — plan timeline and idea details (the rest reuses the Content Strategy styles) */
+.seo-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.seo-plan-w { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--ae-line2); border-radius: 12px; background: #fff; border-top: 3px solid #4f46e5; }
+.seo-plan-w b { font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #4f46e5; }
+.seo-plan-w span { font-size: 13px; font-weight: 600; line-height: 1.45; }
+.seo-plan-w.locked { opacity: .6; border-top-color: #cbd5e1; }
+.seo-idea-more { display: flex; flex-direction: column; gap: 8px; font-size: 13px; background: #fbfbfe; border: 1px dashed #c9c8e3; border-radius: 10px; padding: 10px 12px; }
+.seo-idea-more b { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ae-faint); margin-bottom: 2px; }
+.seo-idea-more ol { margin: 0; padding-left: 20px; }
+.seo-check { list-style: none; padding: 0; }
+.seo-check li { position: relative; padding-left: 26px; }
+.seo-check li::before { content: '✓'; position: absolute; left: 0; top: 1px; width: 18px; height: 18px; border-radius: 50%; background: #ecfdf5; color: #047857; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+
+/* SEO Strategy: one keyword at a time, chosen from a dropdown */
+.seo-kw-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.seo-kw-label { font-size: 13px; font-weight: 700; color: var(--ae-text); }
+.seo-kw-select { flex: 1 1 320px; min-width: 0; max-width: 560px; font-weight: 600; cursor: pointer; }
