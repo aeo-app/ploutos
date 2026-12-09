@@ -16,7 +16,7 @@ out of sync with what a payment actually charges).
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 
-PlanId = Literal["starter", "growth", "scale"]
+PlanId = Literal["starter", "growth", "scale", "agency"]
 
 
 class PlanInfo(BaseModel):
@@ -51,6 +51,8 @@ class CreatePaymentIntentRequest(BaseModel):
     # The visitor's country as the browser sees it. Only used to choose the
     # currency (SGD / INR / USD); the amount itself is still decided server-side.
     country: Optional[str] = Field(default=None, max_length=100)
+    # "monthly" (default) or "yearly" (20% off, billed once a year). Price and access length are decided server-side.
+    billing: Optional[str] = Field(default="monthly", max_length=10)
 
 
 class PaymentIntentResponse(BaseModel):

@@ -71,8 +71,17 @@ async function post(path, body) {
 
 export const paymentApi = {
   getPlans: () => get(`/payment/plans?country=${encodeURIComponent(getBrowserCountry())}`),
-  /** @param {string} planId - "starter" | "growth" | "scale" */
-  createIntent: (planId) => post("/payment/create-intent", { plan_id: planId, country: getBrowserCountry() }),
+  /** @param {string} planId - "starter" | "growth" | "scale"; @param {string} [billing] - "monthly" | "yearly" */
+  createIntent: async (planId, billing = "monthly") => {
+    const want = billing === "yearly" ? "yearly" : "monthly";
+    const data = await post("/payment/create-intent", { plan_id: planId, billing: want, country: getBrowserCountry() });
+    // Never open a checkout for a different billing period than the one chosen (e.g. a backend that does not know
+    // yearly billing yet would quietly return the monthly price).
+    if (want === "yearly" && data?.billing !== "yearly") {
+      throw new Error("Yearly billing is not available on the server yet, so this checkout was not started. Please try again shortly or choose Monthly.");
+    }
+    return data;
+  },
   /** @param {string} [paymentIntentId] - if provided, also live-polls Airwallex before returning status */
   getStatus: (paymentIntentId) =>
     get(`/payment/status${paymentIntentId ? `?payment_intent_id=${encodeURIComponent(paymentIntentId)}` : ""}`),

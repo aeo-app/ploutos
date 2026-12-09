@@ -14,7 +14,7 @@ Settings (environment variables)
   EMAIL_PROVIDER       "mandrill" (default) or "sendgrid"
   SENDGRID_API_KEY     only if EMAIL_PROVIDER=sendgrid
   MAIL_FROM            sender address — must be a verified sender / domain at the provider
-  MAIL_FROM_NAME       sender name ("AEO-APP.ai")
+  MAIL_FROM_NAME       sender name ("AEO-APP.com")
   MAIL_REPLY_TO        where replies go (a monitored inbox, e.g. support@…); the mails invite customers to reply
   ADMIN_NOTIFY_EMAILS  comma-separated admin recipients (falls back to ADMIN_EMAILS)
   FRONTEND_URL         used for the links inside the mails (default https://aeo-app.com)
@@ -215,7 +215,7 @@ def _money(amount, currency) -> str:
 
 
 def _brand_mark(size: int) -> str:
-    return f'AEO-APP<span style="color:#c4b5fd">.ai</span>'
+    return f'AEO-APP<span style="color:#c4b5fd">.com</span>'
 
 
 def _fancy(*, hero_icon: str, icon_color: str, headline: str, sub: str, big: str = "", small: str = "", body: str, footer_note: str) -> str:
@@ -327,7 +327,7 @@ def notify_signup(*, user_id: str, email: str, full_name: str, company_name: str
         first = (full_name or "").strip().split(" ")[0] or "there"
         customer_html = welcome_email_html(first, _app_url())
         customer_text = (f"Welcome aboard, {first}!\n\nYour {_BRAND} account has been created successfully.\n\nThank you for joining {_BRAND}. People now ask AI tools like ChatGPT, Gemini and Claude for answers and recommendations. We're here to help your brand become part of those answers.\n\nGet started: {_app_url()}\n\nDidn't create this account? Just reply to this email and our team will look into it.\n\nThe {_BRAND} Team\n")
-        await send_email([email], f"Welcome to {_BRAND}", customer_html, customer_text)
+        await send_email([email], f"Welcome to AEO-APP.com, {first}!", customer_html, customer_text)
 
         admins = admin_recipients()
         if admins:
@@ -382,7 +382,14 @@ def notify_payment(*, user_id: str, payment_intent_id: str, kind: str = "new") -
                                       until=_day(until) if until else "", renews=renews, payment_id=payment_intent_id, app_url=_app_url())
             title = {"renewal": "Your plan has been renewed", "pass": "Your Starter Pass is active"}.get(kind, "Payment received. Thank you!")
             text = f"{title}\n\nPlan: {plan_name}\nAmount paid: {_money(pay.get('amount'), pay.get('currency'))}\nDate: {_day(pay.get('created_at'))}\nPayment ID: {payment_intent_id}\n\nIf you have a question, just reply to this email.\n"
-            await send_email([email], f"{_BRAND} receipt — {plan_name}", html, text)
+            subject = (
+                f"Payment received. Your {plan_name} plan is now active"
+                if kind == "new"
+                else f"Your {plan_name} plan has been renewed"
+                if kind == "renewal"
+                else "Your Starter Pass is active"
+            )
+            await send_email([email], subject, html, text)
         else:
             logger.warning(f"[mail] payment {payment_intent_id}: no e-mail address on file for user={user_id}, customer receipt skipped")
 
@@ -425,21 +432,23 @@ def notify_calendar_generated(*, user_id: str, cycle: int, keywords: list[str], 
         kws = ", ".join(keywords[:10]) or "—"
         customer, admins = _recipients_for(email)
         if customer:
-            rows = [("Calendar", _e(month)), ("Posters", _e(posters)), ("Reels", _e(reels)), ("Channels", _e(chans)), ("Keywords", _e(kws))]
+            weekly = f"{posters // 4} posters" + (f" + {reels // 4} reels" if reels else "") + " a week" if posters >= 4 else ""
+            rows = [("Calendar", _e(month)), ("Posters", _e(posters)), ("Reels", _e(reels) if reels else "Not included in your plan"),
+                    *([("Each week", _e(weekly))] if weekly else []), ("Channels", _e(chans)), ("Keywords", _e(kws))]
             html = _layout(f"Your social media calendar is ready, {first}!",
-                           f"We have created your <b>{escape(month)}</b> social media calendar. Open it to review the posters and reels, edit the captions and schedule your posts.",
+                           f"We have created your <b>{escape(month)}</b> social media calendar. Open it to review the posters{' and reels' if reels else ''}, edit the captions and schedule your posts.",
                            rows, button=("Open my calendar", f"{_app_url()}"),
                            footer="Reply to this email if you need anything changed.")
-            # await send_email(customer, f"Your {_BRAND} social media calendar is ready", html,
-            #                  f"Your social media calendar is ready\n\n{month}\nPosters: {posters}\nReels: {reels}\nChannels: {chans}\nKeywords: {kws}\n\nOpen the app: {_app_url()}\n")
+            await send_email(customer, f"Your {month} social media calendar is ready", html,
+                             f"Your social media calendar is ready\n\n{month}\nPosters: {posters}\nReels: {reels}\nChannels: {chans}\nKeywords: {kws}\n\nOpen the app: {_app_url()}\n")
         else:
             logger.warning(f"[mail] calendar for user={user_id}: no e-mail address on file, customer notice skipped")
         if admins:
             rows = [("Customer", _e(name)), ("E-mail", _e(email)), ("Company", _e(company_name or user.get("company_name"))), ("Website", _e(domain or user.get("domain"))),
                     ("Calendar", _e(month)), ("Posters", _e(posters)), ("Reels", _e(reels)), ("Channels", _e(chans)), ("Keywords", _e(kws)), ("User ID", _e(user_id)), ("Created", _e(_when()))]
             html = _layout("Social media calendar generated", "A customer's social media calendar has just been generated.", rows)
-            # await send_email(admins, f"Calendar generated: {company_name or name or email or user_id} ({month})", html,
-            #                  f"Social media calendar generated\n\nCustomer: {name} <{email}>\nCalendar: {month}\nPosters: {posters}\nReels: {reels}\nChannels: {chans}\nUser ID: {user_id}\n")
+            await send_email(admins, f"Calendar generated: {company_name or name or email or user_id} ({month})", html,
+                             f"Social media calendar generated\n\nCustomer: {name} <{email}>\nCalendar: {month}\nPosters: {posters}\nReels: {reels}\nChannels: {chans}\nUser ID: {user_id}\n")
     _fire(work, "calendar")
 
 
@@ -464,8 +473,8 @@ def notify_post_published(*, user_id: str, platforms: list[str], caption: str = 
             rows = [("Published on", _e(names)), ("Type", _e(what.title())), ("Published", _e(when))] + ([("Caption", _e(snippet))] if snippet else [])
             html = _layout(f"Your {what} is live, {first}!", f"Your {what} was published {via} on <b>{escape(names)}</b>.", rows,
                            button=("Open my calendar", _app_url()), footer="You received this email because a post was published from your account.")
-            # await send_email(customer, f"Your {what} was published on {names}", html,
-            #                  f"Your {what} is live\n\nPublished on: {names}\nWhen: {when}\n" + (f"Caption: {snippet}\n" if snippet else ""))
+            await send_email(customer, f"Your {names} {what} is now live", html,
+                             f"Your {what} is live\n\nPublished on: {names}\nWhen: {when}\n" + (f"Caption: {snippet}\n" if snippet else ""))
         else:
             logger.warning(f"[mail] published post for user={user_id}: no e-mail address on file, customer notice skipped")
         if admins:
@@ -475,6 +484,6 @@ def notify_post_published(*, user_id: str, platforms: list[str], caption: str = 
                 rows.append(("Caption", _e(snippet)))
             rows.append(("User ID", _e(user_id)))
             html = _layout(f"A {what} was published", f"A customer's {what} went live on <b>{escape(names)}</b>.", rows)
-            # await send_email(admins, f"Post published: {name or email or user_id} on {names}", html,
-            #                  f"A {what} was published\n\nCustomer: {name} <{email}>\nPlatforms: {names}\nWhen: {when}\nUser ID: {user_id}\n")
+            await send_email(admins, f"Post published: {name or email or user_id} on {names}", html,
+                             f"A {what} was published\n\nCustomer: {name} <{email}>\nPlatforms: {names}\nWhen: {when}\nUser ID: {user_id}\n")
     _fire(work, "published")

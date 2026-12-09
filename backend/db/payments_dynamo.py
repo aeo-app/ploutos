@@ -100,6 +100,7 @@ def save_payment_intent(
     description: str = "",
     plan_id: Optional[str] = None,
     is_renewal: bool = False,
+    billing: Optional[str] = None,
 ) -> str:
     """Create (or overwrite, on retry) the transaction record for one
     Airwallex PaymentIntent. `is_renewal` distinguishes an automatic,
@@ -116,6 +117,7 @@ def save_payment_intent(
         "payment_intent_id": payment_intent_id,  # GSI hash key on this table
         "user_id": user_id,
         "plan_id": plan_id,
+        **({"billing": billing} if billing else {}),
         "amount": amount,
         "currency": currency,
         "status": status,
@@ -314,6 +316,7 @@ def set_user_paid(
     payment_consent_id: Optional[str] = None,
     payment_method_summary: Optional[str] = None,
     auto_renew: Optional[bool] = None,
+    billing: Optional[str] = None,
 ) -> None:
     """Upsert the user's entitlement record. `paid_until=None` means access
     never expires (a true one-time-forever unlock); set it to an ISO
@@ -351,6 +354,7 @@ def set_user_paid(
     optional = {
         "currency": currency, "airwallex_customer_id": airwallex_customer_id, "payment_consent_id": payment_consent_id,
         "payment_method_summary": payment_method_summary, "auto_renew": auto_renew,
+        "billing": billing,
     }
     sets.update({k: v for k, v in optional.items() if v is not None})
     if lapsed:

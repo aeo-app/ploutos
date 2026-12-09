@@ -41,10 +41,11 @@ const row = { display: 'flex', justifyContent: 'space-between', gap: 14, fontSiz
 const btn = { background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 16px', fontWeight: 700, fontSize: 14, cursor: 'pointer', alignSelf: 'flex-start' };
 
 /** Shown above the card form: the card is kept for automatic renewal, and how to stop it. */
-export function AutoRenewNotice({ amount, currency, days = 30 }) {
+export function AutoRenewNotice({ amount, currency, days = 30, billing = 'monthly' }) {
+  const yearly = billing === 'yearly';
   return (
     <div data-testid="autorenew-notice" style={{ fontSize: 12.5, color: '#475569', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 12px', lineHeight: 1.5 }}>
-      <strong style={{ color: '#0f172a' }}>Automatic renewal.</strong> Your card is saved securely with Airwallex, and your plan renews automatically every {days} days
+      <strong style={{ color: '#0f172a' }}>Automatic renewal.</strong> Your card is saved securely with Airwallex, and your plan renews automatically {yearly ? 'every year' : `every ${days} days`}
       {amount ? <> at <strong>{amount} {currency}</strong></> : null}. You can cancel any time in Billing; you keep access until the end of the period you paid for.
     </div>
   );

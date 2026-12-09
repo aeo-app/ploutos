@@ -37,6 +37,8 @@ from models.aeo_models import (
     POSTS_PER_CHANNEL,
     CALENDAR_PROMPT,
     month_slots,
+    reels_for,
+    PREVIEW_POSTERS,
     channel_cores,
     core_kinds,
     core_days,
@@ -947,7 +949,7 @@ def _with_retries(fn, want: int, label: str) -> list:
 
 
 def _core_week(req: AeoSocialRequest, week: int, keywords: list[str], usage_tracker: TokenUsageTracker | None, posters: int = 3) -> list[dict]:
-    """The core content of one week: the plan's posters + 2 reels. Written ONCE and then adapted for every channel."""
+    """The core content of one week: the plan's posters and reels (Starter 3 + 0, Growth 5 + 2, Scale 7 + 2). Written ONCE and then adapted for every channel."""
     kinds = core_kinds(posters)
     kw = (f'KEYWORDS to target (one or two per item, naturally): {json.dumps(keywords, ensure_ascii=False)}') if keywords else ""
     month_note = f"This is month {req.cycle + 1} of an ongoing calendar. Use fresh angles, not the obvious first-month ones.\n" if req.cycle else ""
@@ -1039,14 +1041,15 @@ Return ONE JSON object: {{"posts": [{{"text": "...", "cta": "...", "tags": "#a #
 def generate_aeo_social(
     req: AeoSocialRequest, usage_tracker: TokenUsageTracker | None = None, limited: bool = False, posters: int = 3,
 ) -> AeoSocialResponse:
-    """A month of content: the plan's posters + 2 reels per week on every channel (YouTube: the 2 reels), written once and adapted per channel."""
-    cpw = cores_per_week(posters)
-    days = core_days(posters)
+    """A month of content: the plan's posters and reels per week on every channel (YouTube: the reels; none on Starter), written once and adapted per channel."""
+    layout = PREVIEW_POSTERS if limited else posters       # the free preview is one poster + one reel
+    cpw = cores_per_week(layout)
+    days = core_days(layout)
     keywords = clean_keywords(req.keywords) or suggest_site_keywords(
         req.company_name, req.url, req.market, req.industry, usage_tracker=usage_tracker)
     weeks = [0] if limited else list(range(WEEKS_PER_MONTH))
     with ThreadPoolExecutor(max_workers=4) as pool:
-        cores = dict(zip(weeks, [f.result() for f in [pool.submit(_core_week, req, w, keywords, usage_tracker, posters) for w in weeks]]))
+        cores = dict(zip(weeks, [f.result() for f in [pool.submit(_core_week, req, w, keywords, usage_tracker, layout) for w in weeks]]))
     jobs: list[tuple[str, int, list[tuple[int, str, dict]]]] = []
     for c in CHANNELS:
         by_week: dict[int, list[tuple[int, str, dict]]] = {}
@@ -1063,7 +1066,7 @@ def generate_aeo_social(
     for lst in channels.values():
         for post in lst:
             post.day = days[post.core % cpw] if post.core is not None else None
-    return AeoSocialResponse(prompt=req.prompt, channels=channels, limited=limited, keywords=keywords, cycle=req.cycle, posters_per_week=posters if not limited else 3,
+    return AeoSocialResponse(prompt=req.prompt, channels=channels, limited=limited, keywords=keywords, cycle=req.cycle, posters_per_week=posters if not limited else 3, reels_per_week=1 if limited else reels_for(posters),
                              generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 

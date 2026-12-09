@@ -93,9 +93,11 @@ RENEWAL_RETRY_HOURS = float(os.getenv("RENEWAL_RETRY_HOURS", "6" if AUTOPAY_TEST
 RENEWAL_GRACE_DAYS = float(os.getenv("RENEWAL_GRACE_DAYS", "3"))
 
 
-def paid_access_delta(plan_id: str | None = None):
+def paid_access_delta(plan_id: str | None = None, billing: str | None = None):
     """How much access one successful payment (first or renewal) of this plan grants. None = forever."""
     from datetime import timedelta
+    if str(billing or "").lower() in ("yearly", "annual", "year"):
+        return timedelta(days=YEARLY_ACCESS_DAYS)
     if plan_id == "starter" and PAID_ACCESS_MINUTES > 0:
         return timedelta(minutes=PAID_ACCESS_MINUTES)
     days = PLAN_ACCESS_DAYS.get(plan_id or "", PAID_ACCESS_DAYS)
@@ -118,8 +120,69 @@ COUNTRY_CURRENCIES = {
 DEFAULT_PRICES: dict[str, dict[str, str]] = {
     "starter": {"SGD": "50.00", "USD": "39.00", "INR": "4000.00"},
     "growth":  {"SGD": "150.00", "USD": "119.00", "INR": "9999.00"},
-    "scale":   {"SGD": "500.00", "USD": "389.00", "INR": "32999.00"},
+    "scale":   {"SGD": "250.00", "USD": "195.00", "INR": "16499.00"},
+    "agency":  {"SGD": "500.00", "USD": "389.00", "INR": "32999.00"},
 }
+
+# Agency: the base price covers 3 brands; each extra brand is quoted on top ("Talk to us"), not charged at checkout.
+AGENCY_BRANDS_INCLUDED = 3
+EXTRA_BRAND_PRICES = {"SGD": "120", "USD": "95", "INR": "7999"}   # shown on the card only; USD/INR are placeholders to confirm
+
+# ── Annual billing ──────────────────────────────────────────────────────────
+# Yearly = monthly x 12 with 20% off (monthly plans are NOT discounted). The yearly amount is charged once and grants
+# YEARLY_ACCESS_DAYS of access; auto-renewal then charges the yearly amount again. Every feature of the monthly plan is
+# included (the yearly plan reuses the same PLANS entry). SGD matches the published pricing; USD and INR are the same
+# 20% rule applied to the monthly list price — last-resort fallbacks: the YEARLY Price under each plan's Airwallex Product wins, then AIRWALLEX_PRODUCT_PRICES_YEARLY_JSON
+# ({"starter": {"USD": "374.40"}, ...}).
+BILLING_MONTHLY, BILLING_YEARLY = "monthly", "yearly"
+YEARLY_ACCESS_DAYS = int(os.getenv("YEARLY_ACCESS_DAYS", "365"))
+YEARLY_DISCOUNT_PERCENT = 20
+DEFAULT_YEARLY_PRICES: dict[str, dict[str, str]] = {
+    "starter": {"SGD": "480.00", "USD": "374.40", "INR": "38400.00"},
+    "growth":  {"SGD": "1440.00", "USD": "1142.40", "INR": "95990.00"},
+    "scale":   {"SGD": "2400.00", "USD": "1872.00", "INR": "158390.00"},
+    "agency":  {"SGD": "4800.00", "USD": "3734.40", "INR": "316790.00"},
+}
+
+
+def normalize_billing(billing: str | None) -> str:
+    return BILLING_YEARLY if str(billing or "").strip().lower() in ("yearly", "annual", "year") else BILLING_MONTHLY
+
+
+def _yearly_overrides() -> dict:
+    raw = os.getenv("AIRWALLEX_PRODUCT_PRICES_YEARLY_JSON", "").strip()
+    if not raw:
+        return {}
+    try:
+        v = json.loads(raw)
+        return v if isinstance(v, dict) else {}
+    except json.JSONDecodeError:
+        logger.warning("[airwallex] AIRWALLEX_PRODUCT_PRICES_YEARLY_JSON is not valid JSON — ignored")
+        return {}
+
+
+def get_yearly_price(plan_id: str, currency: str | None = None) -> str:
+    """Yearly price of a plan. Order: (1) the YEARLY Price under the plan's Product in the live Airwallex catalog,
+    (2) AIRWALLEX_PRODUCT_PRICES_YEARLY_JSON, (3) the 20%-off defaults above. Monthly and yearly use the same lookup
+    path, so Airwallex stays the single source of truth once both Prices exist there."""
+    code = (currency or PAYMENT_CURRENCY).upper()
+    catalog_failed = _refresh_catalog()
+    live = _catalog_prices_yearly.get(plan_id, {}).get(code)
+    if live is not None:
+        logger.info(f"[airwallex] {plan_id}/{code} yearly = {live} (source: LIVE Airwallex catalog)")
+        return live
+    if not catalog_failed:
+        logger.warning(f"[airwallex] live catalog has no YEARLY price for {plan_id}/{code} — add a Price with recurring period_unit YEAR under the plan's Product; using the fallback")
+    over = (_yearly_overrides().get(plan_id) or {}).get(code)
+    if over is not None:
+        logger.warning(f"[airwallex] {plan_id}/{code} yearly = {over} (source: AIRWALLEX_PRODUCT_PRICES_YEARLY_JSON fallback — NOT the live catalog)")
+        return str(over)
+    price = DEFAULT_YEARLY_PRICES.get(plan_id, {}).get(code)
+    if price is None:
+        raise LookupError(f"No yearly price configured for {plan_id}/{code}")
+    logger.warning(f"[airwallex] {plan_id}/{code} yearly = {price} (source: hardcoded DEFAULT_YEARLY_PRICES — NOT the live catalog)")
+    return price
+
 
 # Headers set by common CDNs / proxies with the visitor's ISO country code.
 _GEO_HEADERS = ("cloudfront-viewer-country", "cf-ipcountry", "x-vercel-ip-country", "x-appengine-country", "x-country-code")
@@ -144,55 +207,89 @@ PLANS: dict[str, dict] = {
     "starter": {
         "name": "Starter",
         "amount": "50.00",
-        "blurb": "For founders putting AI search on the map.",
-        "prompts": "5",
+        "blurb": "For small businesses getting started",
+        "prompts": "9",
+        "ranking_prompts": 3,
+        "tracked_prompts": 9,
         "highlight": False,
-        # Set via env so this can be filled in per-deployment without a
-        # code change once the corresponding Product is actually created
-        # in the Airwallex dashboard (or via scripts/sync_airwallex_catalog.py).
-        # Empty string means "no catalog product linked yet" — falls back
-        # to name-based matching, then to the hardcoded amount above.
+        # Set via env so this can be filled in per-deployment without a code change once the corresponding Product
+        # exists in the Airwallex dashboard. Empty = no catalog product linked yet: falls back to name matching
+        # ("Starter"), then to the default amounts above.
         "airwallex_product_id": os.getenv("AIRWALLEX_PRODUCT_ID_STARTER", ""),
         "features": [
-                  '1 domain · 5 tracked prompts',
-      'Weekly 3 posts on Facebook, Instagram, LinkedIn & Google My Business',
-      'Monthly AEO / SEO audit',
-      'Technical site audit',
-      'Competitor analysis',
+            "1 domain",
+            "3 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
+            "2 reels a month · Instagram & YouTube",
+            "2 blogs a month",
+            "Monthly AI visibility & site audit",
+            "Competitor analysis (2 competitors)",
+            "30-day social media calendar",
         ],
     },
     "growth": {
         "name": "Growth",
         "amount": "150.00",
-        "blurb": "For marketing teams shipping content weekly.",
-        "prompts": "15",
+        "blurb": "For businesses ready to grow every week",
+        "prompts": "18",
+        "ranking_prompts": 6,
+        "tracked_prompts": 18,
         "highlight": True,
         "airwallex_product_id": os.getenv("AIRWALLEX_PRODUCT_ID_GROWTH", ""),
         "features": [
-            '1 domain · 15 tracked prompts',
-      'Weekly 5 posts on Facebook, Instagram, LinkedIn & Google My Business',
-      'Competitor analysis',
-      'Technical site audit',
-      'Automated audit fixes on site',
-      'Weekly 2 reels',
-      'Weekly 2 blogs',
+            "1 domain",
+            "5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
+            "2 reels a week · Instagram & YouTube",
+            "2 blogs a week",
+            "Weekly audit with automatic site fixes",
+            "Competitor analysis (3 competitors)",
+            "5 backlinks a month",
+            "Monthly content gap plan",
+            "30-day social media calendar",
         ],
     },
     "scale": {
         "name": "Scale",
-        "amount": "500.00",
-        "blurb": "For agencies and multi-brand portfolios.",
-        "prompts": "15",
+        "amount": "250.00",
+        "blurb": "For brands that want to promote fully",
+        "prompts": "30",
+        "ranking_prompts": 10,
+        "tracked_prompts": 30,
         "highlight": False,
         "airwallex_product_id": os.getenv("AIRWALLEX_PRODUCT_ID_SCALE", ""),
         "features": [
-            '4 domains · 15 tracked prompts',
-      'Weekly 7 posts on Facebook, Instagram, LinkedIn & Google My Business',
-      'Competitor analysis',
-      'Technical site audit',
-      'Automated audit fixes on site',
-      'Weekly 2 reels',
-      'Weekly 2 blogs',
+            "1 domain",
+            "7 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
+            "3 reels a week · Instagram & YouTube",
+            "4 blogs a week",
+            "Weekly audit with automatic site fixes",
+            "Competitor analysis (5 competitors)",
+            "8 backlinks a month",
+            "10 forum submissions a month",
+            "Monthly strategy report",
+            "30-day social media calendar",
+            "Priority support",
+        ],
+    },
+    "agency": {
+        "name": "Agency",
+        "amount": "500.00",
+        "blurb": "For agencies managing several brands",
+        "prompts": "30",
+        "ranking_prompts": 10,
+        "tracked_prompts": 30,
+        "per_brand": True,
+        "brands_included": AGENCY_BRANDS_INCLUDED,
+        "highlight": False,
+        "airwallex_product_id": os.getenv("AIRWALLEX_PRODUCT_ID_AGENCY", ""),
+        "features": [
+            "Multiple domains, one account",
+            "Per brand: 5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
+            "Per brand: 2 reels and 2 blogs a week",
+            "Per brand: weekly audit with automatic site fixes",
+            "Per brand: 5 backlinks and 10 forum submissions a month",
+            "Per brand: 30-day social media calendar",
+            "White-label client reports",
+            "Client workspaces and team seats",
         ],
     },
 }
@@ -217,8 +314,29 @@ def _load_currency_prices() -> dict[str, dict[str, str]]:
 
 
 AIRWALLEX_PRODUCT_PRICES = _load_currency_prices()
-_catalog_prices: dict[str, dict[str, str]] = {}
+_catalog_prices: dict[str, dict[str, str]] = {}          # MONTHLY prices: {plan_id: {currency: amount}}
+_catalog_prices_yearly: dict[str, dict[str, str]] = {}   # YEARLY prices, same shape
 _catalog_loaded_at = 0.0
+
+
+def _refresh_catalog() -> bool:
+    """Reload the live Airwallex catalog (monthly AND yearly prices) when the cache has expired.
+    Returns True when the fetch FAILED just now (callers then use their fallbacks and say so in the log)."""
+    global _catalog_prices, _catalog_prices_yearly, _catalog_loaded_at
+    now = time.time()
+    if now - _catalog_loaded_at < AIRWALLEX_CATALOG_CACHE_SECONDS:
+        return False
+    try:
+        _catalog_prices, _catalog_prices_yearly = _fetch_catalog_prices_by_period()
+        _catalog_loaded_at = now
+        logger.info(f"[airwallex] catalog refreshed — monthly: {sorted(_catalog_prices)} yearly: {sorted(_catalog_prices_yearly)}")
+        return False
+    except (AirwallexError, ValueError, TypeError) as exc:
+        # Do not retry (two network calls, up to 15 s each) on every single price lookup while Airwallex is
+        # unreachable: try again in 30 s, and serve the fallback prices until then.
+        _catalog_loaded_at = now - AIRWALLEX_CATALOG_CACHE_SECONDS + 30
+        logger.warning(f"[airwallex] product catalog fetch failed: {exc}")
+        return True
 
 
 def get_plan_price(plan_id: str, currency: str | None = None, marketing: bool = False) -> str:
@@ -229,25 +347,12 @@ def get_plan_price(plan_id: str, currency: str | None = None, marketing: bool = 
     every time — this was previously silent, which made it impossible to
     tell whether the live catalog integration was actually being hit at
     all versus just reading the env fallback the whole time."""
-    global _catalog_prices, _catalog_loaded_at
     plan = PLANS[plan_id]
     currency_code = (currency or PAYMENT_CURRENCY).upper()
     if AUTOPAY_TEST_MODE and plan_id == "starter" and not marketing:
         logger.warning(f"[airwallex] starter/{currency_code} = {AUTOPAY_TEST_STARTER_PRICE} (AUTOPAY TEST MODE — not the real price)")
         return AUTOPAY_TEST_STARTER_PRICE
-    now = time.time()
-    catalog_fetch_failed = False
-    if now - _catalog_loaded_at >= AIRWALLEX_CATALOG_CACHE_SECONDS:
-        try:
-            _catalog_prices = _fetch_catalog_prices()
-            _catalog_loaded_at = now
-            logger.info(f"[airwallex] catalog refreshed — {len(_catalog_prices)} plan(s) resolved: {list(_catalog_prices.keys())}")
-        except (AirwallexError, ValueError, TypeError) as exc:
-            catalog_fetch_failed = True
-            # Do not retry (two network calls, up to 15 s each) on every single price lookup while Airwallex is
-            # unreachable: try again in 30 s, and serve the fallback prices until then.
-            _catalog_loaded_at = now - AIRWALLEX_CATALOG_CACHE_SECONDS + 30
-            logger.warning(f"[airwallex] product catalog fetch failed: {exc}")
+    catalog_fetch_failed = _refresh_catalog()
 
     live_price = _catalog_prices.get(plan_id, {}).get(currency_code)
     if live_price is not None:
@@ -283,9 +388,35 @@ def get_plan_price(plan_id: str, currency: str | None = None, marketing: bool = 
     raise LookupError(f"No Airwallex product price configured for {plan_id}/{currency_code}")
 
 
+def _price_period(price: dict) -> str | None:
+    """"monthly" or "yearly" for an Airwallex Price, from its `recurring` block
+    ({"period": 1, "period_unit": "MONTH"} / {"period": 1, "period_unit": "YEAR"}; 12 months also counts as yearly).
+    A price with no recurring block is treated as monthly (how the catalog was set up before yearly prices existed).
+    Any other cadence (weekly, quarterly, ...) is not a plan price: None."""
+    rec = price.get("recurring")
+    if not isinstance(rec, dict) or not rec.get("period_unit"):
+        return BILLING_MONTHLY
+    unit = str(rec.get("period_unit")).upper()
+    try:
+        n = int(rec.get("period") or 1)
+    except (TypeError, ValueError):
+        return None
+    if unit == "YEAR" and n == 1 or unit == "MONTH" and n == 12:
+        return BILLING_YEARLY
+    if unit == "MONTH" and n == 1:
+        return BILLING_MONTHLY
+    return None
+
+
 def _fetch_catalog_prices() -> dict[str, dict[str, str]]:
+    """MONTHLY catalog prices only: {plan_id: {currency: amount}} (kept for callers that predate yearly prices)."""
+    return _fetch_catalog_prices_by_period()[0]
+
+
+def _fetch_catalog_prices_by_period() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
     """Fetch the real Airwallex Billing catalog and resolve it into
-    {plan_id: {currency: amount}}.
+    ({plan_id: {currency: amount}} for the MONTHLY prices, the same for the YEARLY prices).
+    Each plan's Product holds one Price per currency and per billing period; the price's `recurring` block says which.
 
     Products and Prices are fetched as two separate API calls and joined
     locally by product_id — Airwallex does not return prices embedded
@@ -331,9 +462,10 @@ def _fetch_catalog_prices() -> dict[str, dict[str, str]]:
 
     product_id_to_plan_id.update(plan_names_by_product_id)
     if not product_id_to_plan_id:
-        return {}
+        return {}, {}
 
     prices: dict[str, dict[str, str]] = {}
+    yearly_prices: dict[str, dict[str, str]] = {}
     for price in all_prices:
         if not isinstance(price, dict):
             continue
@@ -352,15 +484,23 @@ def _fetch_catalog_prices() -> dict[str, dict[str, str]]:
         amount = price.get("flat_amount")
         if amount is None:
             amount = price.get("unit_amount")
-        if currency and amount is not None:
-            prices.setdefault(plan_id, {})[currency] = str(amount)
-    return prices
+        period = _price_period(price)
+        if currency and amount is not None and period:
+            (yearly_prices if period == BILLING_YEARLY else prices).setdefault(plan_id, {})[currency] = str(amount)
+    return prices, yearly_prices
 
 
-def get_plan(plan_id: str, currency: str | None = None, marketing: bool = False) -> dict:
+def get_plan(plan_id: str, currency: str | None = None, marketing: bool = False, billing: str | None = None) -> dict:
     """Return plan metadata with the price for the requested currency."""
     plan = PLANS[plan_id]
-    return {**plan, "amount": get_plan_price(plan_id, currency, marketing)}
+    if normalize_billing(billing) == BILLING_YEARLY and not marketing_test_price(plan_id, marketing):
+        return {**plan, "amount": get_yearly_price(plan_id, currency), "billing": BILLING_YEARLY}
+    return {**plan, "amount": get_plan_price(plan_id, currency, marketing), "billing": BILLING_MONTHLY}
+
+
+def marketing_test_price(plan_id: str, marketing: bool) -> bool:
+    """Autopay test mode prices the Starter plan at a token amount for monthly only; yearly never uses it."""
+    return False
 
 # IMPORTANT — these per-plan feature lists are marketing copy carried over
 # verbatim from the landing page. The backend does NOT currently enforce any
@@ -478,7 +618,7 @@ def create_customer(user_id: str, email: str) -> dict:
 
 def create_payment_intent(
     user_id: str, plan_id: str, currency: str | None = None,
-    customer_id: str | None = None, capture_consent: bool = False,
+    customer_id: str | None = None, capture_consent: bool = False, billing: str | None = None,
 ) -> dict:
     """
     Creates a PaymentIntent for the fixed, server-decided price of `plan_id`
@@ -498,7 +638,7 @@ def create_payment_intent(
     400, not a 500 (it's a client input error, not a server failure).
     """
     resolved_currency = (currency or PAYMENT_CURRENCY).upper()
-    plan = get_plan(plan_id, resolved_currency)  # raises KeyError for an unknown plan_id
+    plan = get_plan(plan_id, resolved_currency, billing=billing)  # raises KeyError for an unknown plan_id
     body = {
         "request_id": str(uuid.uuid4()),  # idempotency key
         "amount": float(plan["amount"]),

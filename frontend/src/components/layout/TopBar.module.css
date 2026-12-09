@@ -1,6 +1,7 @@
 .topbar {
   height: var(--topbar-h);
   background: rgba(255,255,255,0.88);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--c-slate-200);
   position: sticky; top: var(--app-top, 0px); z-index: 100;

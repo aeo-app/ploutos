@@ -47,6 +47,7 @@ from services.airwallex_service import (
     confirm_renewal_with_consent,
     create_payment_intent,
     get_plan_price,
+    get_plan,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ logger = logging.getLogger(__name__)
 RENEWAL_SUCCESS_STATUSES = {"SUCCEEDED"}
 
 
-def _compute_next_paid_until(plan_id: str | None = None, current_paid_until: str | None = None) -> str:
+def _compute_next_paid_until(plan_id: str | None = None, current_paid_until: str | None = None, billing: str | None = None) -> str:
     """The new end of access after a renewal. Counted from the END of the period just paid for (not from "now"):
     the job charges up to RENEWAL_WINDOW_HOURS early, and counting from now would give away that time on every cycle
     and make the renewal date creep earlier each month."""
@@ -64,7 +65,7 @@ def _compute_next_paid_until(plan_id: str | None = None, current_paid_until: str
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
         base = max(base, current)
-    return (base + (paid_access_delta(plan_id) or timedelta(days=PAID_ACCESS_DAYS))).isoformat().replace("+00:00", "Z")
+    return (base + (paid_access_delta(plan_id, billing) or timedelta(days=PAID_ACCESS_DAYS))).isoformat().replace("+00:00", "Z")
 
 
 def _set_status(intent_id: str, status: str) -> None:
@@ -90,7 +91,7 @@ def _should_skip(entitlement: dict) -> str | None:
     now = datetime.now(timezone.utc)
     paid_until = _parse(entitlement.get("paid_until"))
     # Short plans (a day) renew only once the period has ended; monthly plans start RENEWAL_WINDOW_HOURS early.
-    delta = paid_access_delta(entitlement.get("plan"))
+    delta = paid_access_delta(entitlement.get("plan"), entitlement.get("billing"))
     window = 0.0 if (delta is not None and delta < timedelta(days=2)) else RENEWAL_WINDOW_HOURS
     if paid_until and paid_until - now > timedelta(hours=window):
         return "not due yet"
@@ -105,14 +106,14 @@ def _should_skip(entitlement: dict) -> str | None:
     return None
 
 
-def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict, pk: str, sk: str, intent_id: str = "") -> None:
+def _grant_renewal(user_id: str, plan_id: str, currency: str, entitlement: dict, pk: str, sk: str, intent_id: str = "", billing: str | None = None) -> None:
     """Extend access for a renewal payment that has been paid — exactly once, however many of (this job, the webhook)
     notice it. Counted from the end of the period already paid for."""
     if not claim_activation(pk, sk):
         return
     try:
         current = get_user_entitlement(user_id).get("paid_until") or entitlement.get("paid_until")
-        set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id, current), plan=plan_id, currency=currency)
+        set_user_paid(user_id=user_id, is_paid=True, paid_until=_compute_next_paid_until(plan_id, current, billing or entitlement.get("billing")), plan=plan_id, currency=currency, billing=billing or entitlement.get("billing"))
     except Exception:
         release_activation(pk, sk)
         raise
@@ -151,7 +152,7 @@ def _reconcile_pending_renewal(user_id: str, entitlement: dict) -> str:
         if not paid_ok:
             logger.warning(f"[renewal] user={user_id} pending renewal {intent_id}: amount mismatch — not activating")
             return "waiting"
-        _grant_renewal(user_id, plan_id, currency, entitlement, last["PK"], last["SK"], intent_id)
+        _grant_renewal(user_id, plan_id, currency, entitlement, last["PK"], last["SK"], intent_id, last.get("billing"))
         set_renewal_status(user_id, "succeeded")
         logger.info(f"[renewal] user={user_id} pending renewal {intent_id} had succeeded — activated, no new charge")
         return "handled"
@@ -203,19 +204,20 @@ def process_due_renewals() -> int:
             # lookup the original checkout used, for the currency this
             # specific user actually paid in — not a hardcoded amount and
             # not a different currency than their original purchase.
-            amount = get_plan_price(plan_id, currency)
+            billing = entitlement.get("billing") or "monthly"
+            amount = get_plan(plan_id, currency, billing=billing)["amount"]
 
             # Two-step, matching Airwallex's documented MIT flow exactly:
             # create an intent for the plan's price, then confirm it
             # against the saved, verified consent — this is the step that
             # actually charges the card with no shopper present.
-            intent = create_payment_intent(user_id, plan_id, currency=currency, customer_id=customer_id)
+            intent = create_payment_intent(user_id, plan_id, currency=currency, customer_id=customer_id, billing=billing)
             # Recorded BEFORE the charge is confirmed, so a webhook that arrives while we are still waiting for
             # Airwallex's reply can already find this payment (it used to be ignored as "unknown").
             record_sk = save_payment_intent(
                 user_id=user_id, payment_intent_id=intent["id"], amount=amount, currency=currency,
                 status=intent.get("status", "CREATED"),
-                description=f"{PLANS[plan_id]['name']} plan (auto-renewal)", plan_id=plan_id, is_renewal=True,
+                description=f"{PLANS[plan_id]['name']} plan{' (yearly)' if billing == 'yearly' else ''} (auto-renewal)", plan_id=plan_id, is_renewal=True, billing=billing,
             )
             try:
                 result = confirm_renewal_with_consent(intent["id"], customer_id, consent_id)

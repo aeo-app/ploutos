@@ -299,8 +299,11 @@ def save_content(user_id: str, req: SaveContentRequest, admin_id: str = Depends(
         prior = next((c for c in list_aeo_content(user_id) if c["sk"] == sk and c["kind"] == "social"), None)
         if not prior:
             raise HTTPException(status_code=404, detail="That calendar no longer exists.")
-    doc = AeoSocialResponse(prompt=req.prompt, channels=chans, limited=bool(prior and prior["data"].get("limited")), team=req.team,
-                            posters_per_week=int((prior or {}).get("data", {}).get("posters_per_week") or req.data.get("posters_per_week") or 3)).model_dump()
+    _posters = int((prior or {}).get("data", {}).get("posters_per_week") or req.data.get("posters_per_week") or 3)
+    _limited = bool(prior and prior["data"].get("limited"))
+    from models.aeo_models import reels_for
+    doc = AeoSocialResponse(prompt=req.prompt, channels=chans, limited=_limited, team=req.team,
+                            posters_per_week=_posters, reels_per_week=1 if _limited else reels_for(_posters)).model_dump()
     doc["cached"] = False
     if not sk:
         sk = _aeo_content_sk("social", req.prompt + ("" if is_user_paid(user_id) else "|free"))

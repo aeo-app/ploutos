@@ -44,11 +44,11 @@ export function UnlockModal({
     // eslint-disable-next-line
   }, []);
 
-  const selectPlan = useCallback(async (planId) => {
+  const selectPlan = useCallback(async (planId, billing = "monthly") => {
     setStage('loading');
     setError(null);
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
       setIntent(data);
       setStage('ready');
     } catch (e) {
@@ -140,7 +140,7 @@ export function UnlockModal({
             />
             {error && stage !== 'failed' && <div className={s.errorBox}>{error}</div>}
             {stage === 'failed' && (
-              <PaymentFailure message={result?.failure_reason || error} onRetry={() => selectPlan(intent.plan_id)} />
+              <PaymentFailure message={result?.failure_reason || error} onRetry={() => selectPlan(intent.plan_id, intent.billing)} />
             )}
           </div>
         )}

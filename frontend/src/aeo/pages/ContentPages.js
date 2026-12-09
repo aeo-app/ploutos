@@ -394,7 +394,9 @@ function CalendarBlock({ t }) {
   const data = content.social[key];
   const ranked = (saved.selected_prompts || []).filter(Boolean);
   const pw = planWeek(payPlan);
-  const planLine = pw ? `Every week has ${pw[0]} posters${pw[1] ? ` and ${pw[1]} reels` : ''} on your plan.` : 'Every week has the posters and reels your plan includes.';
+  const planLine = pw
+    ? `Your ${payPlan.charAt(0).toUpperCase() + payPlan.slice(1).toLowerCase()} plan gives every week ${pw[0]} posters${pw[1] ? ` and ${pw[1]} reels` : ' (reels come with Growth and Scale)'}.`
+    : 'Every week has the posters and reels your plan includes: Starter 3 posters, Growth 5 posters and 2 reels, Scale 7 posters and 2 reels.';
   const monthEnd = addDays(start, MONTH_DAYS - 1);
   const todayWeek = Math.floor(dayDiff(today, start0) / 7);                      // weeks since the calendar began (0 = first week)
   const weekIn = weekSel != null ? weekSel : (cycle === currentCycle ? Math.min(3, Math.max(0, todayWeek - cycle * 4)) : 0);
@@ -439,7 +441,7 @@ function CalendarBlock({ t }) {
   if (!data) return busy['social|' + key]
     ? <Generating title="Writing your social media calendar" text="This takes a minute or two. Your posters are created right after." steps={CAL_STEPS} />
     : !ranked.length ? <><BrandKitGate /><RankFirst /></>
-    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. On Growth and Scale, reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
+    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. On Growth and Scale, the 2 weekly reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
 
   const brand = state.request.company_name || 'Your company';
   const handle = hostOf(state.request.url).split('.')[0] || 'yourcompany';

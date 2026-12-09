@@ -29,10 +29,10 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 0), "growth": (5, 2), "scale": (7, 2)}
+PLAN_WEEKLY: dict[str, tuple[int, int]] = {"starter": (3, 0), "growth": (5, 2), "scale": (7, 2), "agency": (5, 2)}   # agency: per brand
 FREE_WEEKLY = (0, 0)
 
-MONTHLY_PROMPTS: dict[str, int] = {"starter": 5, "growth": 15, "scale": 15}
+MONTHLY_PROMPTS: dict[str, int] = {"starter": 5, "growth": 15, "scale": 15, "agency": 15}
 FREE_CONTENT = 1
 PASS_CONTENT = 5
 

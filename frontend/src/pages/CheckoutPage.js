@@ -32,6 +32,7 @@ export function CheckoutPage() {
   const [catalog, setCatalog] = useState(null);      // { currency, billing_cycle_days, plans: [...] }
   const [catalogError, setCatalogError] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState(null);
+  const [selectedBilling, setSelectedBilling] = useState('monthly');
   const [intent, setIntent] = useState(null);        // { payment_intent_id, client_secret, plan_id, plan_name, amount, currency, description }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -51,12 +52,12 @@ export function CheckoutPage() {
     // eslint-disable-next-line
   }, []);
 
-  const startCheckout = useCallback(async (planId) => {
+  const startCheckout = useCallback(async (planId, billing = "monthly") => {
     setLoading(true);
     setError(null);
     setStage('loading');
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
       setIntent(data);
       setStage('ready');
     } catch (e) {
@@ -70,9 +71,10 @@ export function CheckoutPage() {
     // eslint-disable-next-line
   }, []);
 
-  const selectPlan = (planId) => {
+  const selectPlan = (planId, billing = 'monthly') => {
     setSelectedPlanId(planId);
-    startCheckout(planId);
+    setSelectedBilling(billing);
+    startCheckout(planId, billing);
   };
 
   const backToPlans = () => {
@@ -147,7 +149,7 @@ export function CheckoutPage() {
   const retry = () => {
     elementRef.current?.destroy?.();
     elementRef.current = null;
-    startCheckout(selectedPlanId);
+    startCheckout(selectedPlanId, selectedBilling);
   };
 
   return (
@@ -228,7 +230,7 @@ export function CheckoutPage() {
           <PaymentReceipt payment={result} onContinue={() => refreshPayment()} />
         )}
 
-        {!loading && stage === 'ready' && intent && <AutoRenewNotice amount={intent.amount} currency={intent.currency} />}
+        {!loading && stage === 'ready' && intent && <AutoRenewNotice amount={intent.amount} currency={intent.currency} billing={intent.billing} />}
         {!loading && stage === 'ready' && (
           <div ref={containerRef} className={s.dropinContainer} />
         )}

@@ -1,15 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import s from './PlanCards.module.css';
-import { formatPlanAmount } from '../../utils/geo';
+import { priceView, YEARLY_DISCOUNT_PERCENT } from '../../utils/billing';
 
 const CHECK = (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path d="M13.5 4L6 11.5L2.5 8" stroke="var(--aeo-check)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
-// USD is the only one we KNOW is right without asking — anything else
-// falls back to the currency code itself rather than guessing a symbol.
-const CURRENCY_SYMBOLS = { USD: '$', SGD: 'S$', INR: '₹', EUR: '€', GBP: '£' };
 
 /**
  * Same visual design as the landing page's Pricing.jsx (adopted directly
@@ -21,16 +18,28 @@ const CURRENCY_SYMBOLS = { USD: '$', SGD: 'S$', INR: '₹', EUR: '€', GBP: '£
  * a selected-plan indicator (mid-checkout), a current-plan badge
  * (already subscribed), and a disabled button (checkout in progress).
  */
-export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan' }) {
+export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan', defaultBilling = 'monthly' }) {
+  const [billing, setBilling] = useState(defaultBilling === 'yearly' ? 'yearly' : 'monthly');
   if (!plans || plans.length === 0) return null;
 
   return (
     <div className="aeo-pricing">
       <style>{CARD_STYLES}</style>
+      <div className="aeo-pricing__cycle-row">
+        <div className="aeo-pricing__cycle" role="tablist" aria-label="Billing period">
+          <button type="button" role="tab" aria-selected={billing === 'monthly'} disabled={disabled}
+            className={'aeo-pricing__cycle-btn' + (billing === 'monthly' ? ' is-on' : '')} onClick={() => setBilling('monthly')}>Monthly</button>
+          <button type="button" role="tab" aria-selected={billing === 'yearly'} disabled={disabled}
+            className={'aeo-pricing__cycle-btn' + (billing === 'yearly' ? ' is-on' : '')} onClick={() => setBilling('yearly')}>
+            Yearly <span className="aeo-pricing__save">Save {YEARLY_DISCOUNT_PERCENT}%</span>
+          </button>
+        </div>
+      </div>
       <div className="aeo-pricing__grid">
         {plans.map(plan => {
-          const price = formatPlanAmount(plan.amount, plan.currency);
-          const symbol = CURRENCY_SYMBOLS[plan.currency] || `${plan.currency} `;
+          const v = priceView(plan, billing);
+          const symbol = v.symbol;
+          const price = v.perMonth;
           const isSelected = selectedPlanId === plan.plan_id;
           const isCurrent = currentPlanId === plan.plan_id;
 
@@ -42,20 +51,35 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
               {plan.highlight && <span className="aeo-pricing__badge">Most popular</span>}
               {isSelected && <span className="aeo-pricing__checkmark">✓</span>}
 
-              <div className="aeo-pricing__tier">{plan.name}</div>
-              <span className="aeo-pricing__quota">{plan.prompts} prompts / mo</span>
+              <div className="aeo-pricing__tier-row">
+                <div className="aeo-pricing__tier">{plan.name}</div>
+                {v.yearly && <span className="aeo-pricing__off">{v.save}% OFF</span>}
+              </div>
               <p className="aeo-pricing__desc">{plan.blurb}</p>
 
               <div className="aeo-pricing__price-row">
                 <span className="aeo-pricing__currency">{symbol}</span>
                 <span className="aeo-pricing__amount">{price}</span>
-                <span className="aeo-pricing__period">/ mo</span>
+                <span className="aeo-pricing__period">/ month</span>
               </div>
-              <div className="aeo-pricing__billed">billed annually</div>
+              {plan.per_brand && (
+                <div className="aeo-pricing__billed">From · {plan.brands_included} brands included{plan.extra_brand_price ? ` · +${symbol}${plan.extra_brand_price} per extra brand` : ''}</div>
+              )}
+              <div className="aeo-pricing__billed">{v.billed}</div>
+              {v.yearly && (
+                <div className="aeo-pricing__math">
+                  {v.rows.map(r => <div key={r.label} className={'aeo-pricing__math-row' + (r.kind ? ' is-' + r.kind : '')}><span>{r.label}</span><span>{r.value}</span></div>)}
+                </div>
+              )}
 
               {isCurrent && <span className="aeo-pricing__current">✓ Current plan</span>}
 
-              <hr className="aeo-pricing__divider" />
+              {plan.ranking_prompts != null && (
+                <div className="aeo-pricing__prompts">
+                  <div><b>{plan.ranking_prompts}</b> ranking prompts{plan.per_brand ? ' per brand' : ''}</div>
+                  <div><b>{plan.tracked_prompts}</b> tracked prompts{plan.per_brand ? ' per brand' : ''}</div>
+                </div>
+              )}
 
               <ul className="aeo-pricing__features">
                 {plan.features.map(f => <li key={f}>{CHECK}<span>{f}</span></li>)}
@@ -65,7 +89,7 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
                 type="button"
                 disabled={disabled}
                 className={'aeo-pricing__cta' + (plan.highlight ? ' aeo-pricing__cta--primary' : '')}
-                onClick={() => onSelect?.(plan.plan_id)}
+                onClick={() => onSelect?.(plan.plan_id, billing)}
               >
                 {isCurrent ? 'Current plan' : ctaLabel}
               </button>
@@ -137,6 +161,22 @@ const CARD_STYLES = `
 .aeo-pricing__amount { font-size: 40px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .aeo-pricing__period { font-size: 14px; font-weight: 500; color: var(--aeo-ink-faint); align-self: flex-end; margin-bottom: 5px; }
 .aeo-pricing__billed { font-size: 12.5px; color: var(--aeo-ink-faint); margin: 5px 0 16px; }
+.aeo-pricing__was { margin-left: 8px; align-self: flex-end; margin-bottom: 5px; font-size: 14px; color: var(--aeo-ink-faint); text-decoration: line-through; }
+.aeo-pricing__prompts { margin: 0 0 18px; padding: 12px 14px; background: #f5f5fa; border-radius: 12px; font-size: 13px; line-height: 1.7; color: var(--aeo-ink-soft); }
+.aeo-pricing__prompts b { color: var(--aeo-accent); font-size: 16px; }
+.aeo-pricing__tier-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.aeo-pricing__off { font-size: 12px; font-weight: 700; color: #0a6b47; background: #ddf6e9; border: 1.5px solid #7fd6aa; border-radius: 999px; padding: 3px 11px; white-space: nowrap; }
+.aeo-pricing__math { font-size: 13px; color: var(--aeo-ink-soft); background: #f5f5fa; border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; }
+.aeo-pricing__math-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+.aeo-pricing__math-row span:last-child { white-space: nowrap; flex-shrink: 0; }
+.aeo-pricing__math-row.is-off { color: #0a6b47; font-weight: 600; }
+.aeo-pricing__math-row.is-pay { color: var(--aeo-ink); font-weight: 700; font-size: 14px; border-top: 1px solid #dfe0ec; margin-top: 5px; padding-top: 8px; }
+.aeo-pricing__cycle-row { display: flex; justify-content: center; margin: 0 0 26px; }
+.aeo-pricing__cycle { display: inline-flex; gap: 2px; background: #efeff6; border-radius: 999px; padding: 4px; }
+.aeo-pricing__cycle-btn { border: none; background: transparent; padding: 9px 20px; border-radius: 999px; cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--aeo-ink-soft); display: inline-flex; align-items: center; gap: 8px; }
+.aeo-pricing__cycle-btn.is-on { background: #fff; color: var(--aeo-ink); box-shadow: 0 1px 3px rgba(18,19,43,0.12); }
+.aeo-pricing__cycle-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+.aeo-pricing__save { font-size: 11px; font-weight: 700; color: #0e7a4f; background: #def7ec; padding: 2px 8px; border-radius: 999px; }
 .aeo-pricing__current { display: inline-block; font-size: 12px; font-weight: 700; color: var(--aeo-accent); margin-bottom: 12px; }
 
 .aeo-pricing__divider { border: none; border-top: 1px solid var(--aeo-divider); margin: 0 0 18px; }

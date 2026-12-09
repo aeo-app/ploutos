@@ -47,6 +47,11 @@ from services.airwallex_service import (
     AirwallexError,
     PAID_ACCESS_DAYS,
     paid_access_delta,
+    normalize_billing,
+    get_yearly_price,
+    YEARLY_ACCESS_DAYS,
+    EXTRA_BRAND_PRICES,
+    YEARLY_DISCOUNT_PERCENT,
     DEFAULT_CURRENCY,
     PAYMENT_CURRENCY,
     PLANS,
@@ -124,7 +129,8 @@ def _activate(record: dict, live: dict | None = None) -> None:
         return      # another request (webhook / status poll / renewal job) is already granting this payment's access
     try:
         current_until = get_user_entitlement(record["user_id"]).get("paid_until") if record.get("is_renewal") else None
-        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id, current_until), plan=plan_id, currency=record.get("currency"))
+        billing = record.get("billing") or "monthly"
+        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id, current_until, billing), plan=plan_id, currency=record.get("currency"), billing=billing)
     except Exception:
         release_activation(record["PK"], record["SK"])      # nothing was granted: let the next webhook / poll try again
         raise
@@ -167,10 +173,10 @@ def _remember_saved_card(user_id: str, live: dict) -> None:
     logger.info(f"[payment] saved card {consent_id} for user={user_id} read from the payment ({summary})")
 
 
-def _compute_paid_until(plan_id: str | None = None, current_until: str | None = None) -> str | None:
+def _compute_paid_until(plan_id: str | None = None, current_until: str | None = None, billing: str | None = None) -> str | None:
     """End of access for a payment. A renewal is counted from the end of the period already paid for (not from now),
     so charging a little early never shortens the plan."""
-    delta = paid_access_delta(plan_id)
+    delta = paid_access_delta(plan_id, billing)
     if delta is None:
         return None
     base = datetime.now(timezone.utc)
@@ -215,6 +221,20 @@ async def list_plans(
     }
 
 
+def _yearly_info(plan_id: str, currency: str, monthly_amount: str) -> dict | None:
+    """Annual option for a plan: the yearly total, the equivalent per month, and what 12 monthly payments would cost
+    (so the page can show the x12 and 20% discount clearly). Same features as monthly."""
+    try:
+        total = float(get_yearly_price(plan_id, currency))
+    except LookupError:
+        return None
+    full = round(float(monthly_amount) * 12, 2)
+    return {
+        "amount": f"{total:.2f}", "per_month": f"{total / 12:.2f}", "full_price": f"{full:.2f}",
+        "discount_percent": YEARLY_DISCOUNT_PERCENT, "billing_days": YEARLY_ACCESS_DAYS,
+    }
+
+
 def _localized_plans(currency: str, marketing: bool = False) -> list[dict]:
     return [
         {
@@ -224,8 +244,15 @@ def _localized_plans(currency: str, marketing: bool = False) -> list[dict]:
             "currency": currency,
             "blurb": p["blurb"],
             "prompts": p["prompts"],
+            "ranking_prompts": p.get("ranking_prompts"),
+            "tracked_prompts": p.get("tracked_prompts"),
+            "per_brand": bool(p.get("per_brand")),
+            # Agency: the price covers N brands; extra brands are quoted on top (shown on the card, not charged at checkout)
+            "brands_included": p.get("brands_included"),
+            "extra_brand_price": EXTRA_BRAND_PRICES.get(currency) if p.get("per_brand") else None,
             "features": p["features"],
             "highlight": p["highlight"],
+            "yearly": _yearly_info(plan_id, currency, get_plan(plan_id, currency, marketing)["amount"]),
             "billing_days": PAID_ACCESS_DAYS if marketing else ((paid_access_delta(plan_id).total_seconds() / 86400) if paid_access_delta(plan_id) else 0),
         }
         for plan_id, p in PLANS.items()
@@ -249,13 +276,14 @@ async def create_intent(
     """
     try:
         currency = currency_for_country(viewer_country_from_headers(request.headers) or req.country or _country_from_authorization(authorization, access_token))
-        plan = get_plan(req.plan_id, currency)
+        billing = normalize_billing(req.billing)
+        plan = get_plan(req.plan_id, currency, billing=billing)
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Unknown plan_id '{req.plan_id}'. Valid: {list(PLANS)}")
     except LookupError as exc:
         logger.warning("[payment] %s; falling back to %s", exc, DEFAULT_CURRENCY)
         currency = DEFAULT_CURRENCY
-        plan = get_plan(req.plan_id, currency)
+        plan = get_plan(req.plan_id, currency, billing=billing)
 
     # Reuse an existing Airwallex customer for this user if one already
     # exists (e.g. from a previous plan/renewal) — create_customer is
@@ -279,16 +307,16 @@ async def create_intent(
             raise HTTPException(status_code=502, detail=f"Could not start payment: {e.readable}")
 
     try:
-        intent = awx_create_payment_intent(user_id, req.plan_id, currency, customer_id=customer_id, capture_consent=True)
+        intent = awx_create_payment_intent(user_id, req.plan_id, currency, customer_id=customer_id, capture_consent=True, billing=billing)
     except AirwallexError as e:
         logger.error(f"[payment] create_intent failed for user={user_id} plan={req.plan_id}: {e}")
         raise HTTPException(status_code=502, detail=f"Could not start payment: {e.readable}")
 
-    amount = plan["amount"]  # our own authoritative, correctly-formatted price string —
+    amount = f"{float(plan['amount']):.2f}"  # our own authoritative, correctly-formatted price string —
                               # don't derive it from Airwallex's response, which may
                               # echo the number back reformatted (e.g. "79.00" -> 79.0)
     currency = intent.get("currency", currency)
-    description = f"{plan['name']} plan"  # clean receipt/transaction text — the
+    description = f"{plan['name']} plan" + (" (yearly)" if billing == "yearly" else "")  # clean receipt/transaction text — the
                                             # marketing blurb ("For founders...")
                                             # is exposed separately via /payment/plans
 
@@ -300,6 +328,7 @@ async def create_intent(
         status=intent.get("status", "CREATED"),
         description=description,
         plan_id=req.plan_id,
+        billing=billing,
     )
 
     return {
@@ -307,7 +336,8 @@ async def create_intent(
         "client_secret": intent["client_secret"],
         "customer_id": customer_id,     # the Drop-in needs it to save the card for automatic renewal
         "plan_id": req.plan_id,
-        "plan_name": plan["name"],
+        "plan_name": plan["name"] + (" (Yearly)" if billing == "yearly" else ""),
+        "billing": billing,
         "amount": amount,
         "currency": currency,
         "description": description,
@@ -413,6 +443,7 @@ async def payment_status(
         "paid_until": paid_until,
         "plan": plan_id,
         "plan_name": PLANS.get(plan_id, {}).get("name") if plan_id else None,
+        "billing": ent.get("billing") or "monthly",
         "auto_renew": bool(ent.get("auto_renew", False)),
         "payment_method_summary": ent.get("payment_method_summary"),
         "renewal_status": ent.get("renewal_status"),  # 'succeeded' | 'failed' | 'pending' | None (never attempted)

@@ -462,7 +462,7 @@ function NewCalendar({ ws, userId, has, onCreated }) {
   return (
     <Card>
       <div className={s.title}>{has ? 'Rebuild the calendar from keywords' : 'Create the calendar from keywords'}</div>
-      <p className={s.note}>We write a month of posters and reels for every channel: 3 posters and 2 reels a week (YouTube: 2 reels). It is built around the keywords this customer chose{kws.length ? '' : '. They have not chosen any, so we use the top 10 from their website'}. It appears on the customer's Social Media Calendar page.</p>
+      <p className={s.note}>We write a month of posters and reels for every channel: the posters and reels the customer's plan includes each week (Starter 3 posters, Growth 5 posters + 2 reels, Scale 7 posters + 2 reels; YouTube: the reels). It is built around the keywords this customer chose{kws.length ? '' : '. They have not chosen any, so we use the top 10 from their website'}. It appears on the customer's Social Media Calendar page.</p>
       {kws.length > 0 && <div className={s.chips}>{kws.map(k => <span key={k} className={s.chip}>{k}</span>)}</div>}
       <div className={s.actions}><button type="button" className={`${s.btn} ${s.primary}`} disabled={busy} onClick={create}>{busy ? 'Creating the calendar…' : has ? '↻ Rebuild calendar' : '✨ Create calendar'}</button></div>
     </Card>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BASE } from '../../../api/seoApi';
-import { getBrowserCountry, formatPlanAmount } from '../../../utils/geo';
+import { getBrowserCountry } from '../../../utils/geo';
+import { priceView, YEARLY_DISCOUNT_PERCENT } from '../../../utils/billing';
 import { JsonLd } from '../../../components/JsonLd';
 import { buildSoftwareApplicationSchema } from '../schema';
 import { scrollToSection } from '../scrollUtils';
@@ -11,66 +12,77 @@ const CHECK = (
   </svg>
 );
 
-// USD is the only one we KNOW is right without asking — anything else
-// falls back to showing the currency code itself (e.g. "SGD 50") rather
-// than guessing a symbol that might be wrong.
-const CURRENCY_SYMBOLS = { USD: '$', SGD: 'S$', INR: '₹', EUR: '€', GBP: '£' };
 
 // Mirrors the public backend catalog for offline/error rendering. Normal
 // renders use /payment/plans, which is the authoritative catalog for checkout.
 const FALLBACK_PLANS = [
   {
-    plan_id: 'starter',
-    name: 'Starter',
-    prompts: 5,
-    blurb: 'For founders putting AI search on the map.',
-    amount: '50',
-    currency: 'SGD',
+    plan_id: 'starter', name: 'Starter', blurb: 'For small businesses getting started', highlight: false,
+    ranking_prompts: 3, tracked_prompts: 9,
     features: [
-      '1 domain · 5 tracked prompts',
-      'Weekly 3 posts (Facebook, Instagram, LinkedIn, GMB)',
-      'Monthly AEO/SEO audit + technical site audit',
-      'Competitor analysis',
+      '1 domain',
+      '3 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
+      '2 reels a month · Instagram & YouTube',
+      '2 blogs a month',
+      'Monthly AI visibility & site audit',
+      'Competitor analysis (2 competitors)',
+      '30-day social media calendar',
     ],
-    highlight: false,
   },
   {
-    plan_id: 'growth',
-    name: 'Growth',
-    prompts: 15,
-    blurb: 'For marketing teams shipping content weekly.',
-    amount: '150',
-    currency: 'SGD',
+    plan_id: 'growth', name: 'Growth', blurb: 'For businesses ready to grow every week', highlight: true,
+    ranking_prompts: 6, tracked_prompts: 18,
     features: [
-      '1 domain · 15 tracked prompts',
-      'Weekly 7 posts (Facebook, Instagram, LinkedIn, GMB)',
-      'Technical audit + automated audit fixes',
-      'Monthly 2 videos/reels · weekly 2 blogs',
+      '1 domain',
+      '5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
+      '2 reels a week · Instagram & YouTube',
+      '2 blogs a week',
+      'Weekly audit with automatic site fixes',
+      'Competitor analysis (3 competitors)',
+      '5 backlinks a month',
+      'Monthly content gap plan',
+      '30-day social media calendar',
     ],
-    highlight: true,
   },
   {
-    plan_id: 'scale',
-    name: 'Scale',
-    prompts: 15,
-    blurb: 'For agencies and multi-brand portfolios.',
-    amount: '500',
-    currency: 'SGD',
+    plan_id: 'scale', name: 'Scale', blurb: 'For brands that want to promote fully', highlight: false,
+    ranking_prompts: 10, tracked_prompts: 30,
     features: [
-      '4 domains · 15 tracked prompts each',
-      'Weekly 7 posts per domain',
-      'Technical audit + automated audit fixes, per domain',
-      'Monthly 2 videos/reels · weekly 2 blogs, per domain',
+      '1 domain',
+      '7 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
+      '3 reels a week · Instagram & YouTube',
+      '4 blogs a week',
+      'Weekly audit with automatic site fixes',
+      'Competitor analysis (5 competitors)',
+      '8 backlinks a month',
+      '10 forum submissions a month',
+      'Monthly strategy report',
+      '30-day social media calendar',
+      'Priority support',
     ],
-    highlight: false,
+  },
+  {
+    plan_id: 'agency', name: 'Agency', blurb: 'For agencies managing several brands', highlight: false,
+    ranking_prompts: 10, tracked_prompts: 30, per_brand: true, brands_included: 3,
+    features: [
+      'Multiple domains, one account',
+      'Per brand: 5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
+      'Per brand: 2 reels and 2 blogs a week',
+      'Per brand: weekly audit with automatic site fixes',
+      'Per brand: 5 backlinks and 10 forum submissions a month',
+      'Per brand: 30-day social media calendar',
+      'White-label client reports',
+      'Client workspaces and team seats',
+    ],
   },
 ];
 
 // Offline/error rendering follows the same rule as the server: India -> INR, Singapore -> SGD, otherwise USD.
-const FALLBACK_AMOUNTS = { SGD: ['50', '150', '500'], USD: ['39', '119', '389'], INR: ['4000', '9999', '32999'] };
+const FALLBACK_AMOUNTS = { SGD: ['50', '150', '250', '500'], USD: ['39', '119', '195', '389'], INR: ['4000', '9999', '16499', '32999'] };
+const FALLBACK_EXTRA_BRAND = { SGD: '120', USD: '95', INR: '7999' };
 const localizedFallback = (country) => {
   const currency = country === 'IN' ? 'INR' : country === 'SG' ? 'SGD' : 'USD';
-  return FALLBACK_PLANS.map((p, i) => ({ ...p, currency, amount: FALLBACK_AMOUNTS[currency][i] }));
+  return FALLBACK_PLANS.map((p, i) => ({ ...p, currency, amount: FALLBACK_AMOUNTS[currency][i], extra_brand_price: p.per_brand ? FALLBACK_EXTRA_BRAND[currency] : null }));
 };
 
 // The plans are fetched once per visit and kept, so opening the Pricing tab again shows them at once.
@@ -96,6 +108,7 @@ export function preloadPlans() {
 
 export default function Pricing({ onStartTrial, initialPlans }) {
   const [plans, setPlans] = useState(initialPlans || plansCache);
+  const [billing, setBilling] = useState('monthly');
 
   useEffect(() => {
     if (plans) return undefined;
@@ -117,33 +130,62 @@ export default function Pricing({ onStartTrial, initialPlans }) {
         {!plans && <p className="price-loading">Loading plans…</p>}
 
         {plans && plans.length > 0 && (
+          <div className="price-cycle" role="tablist" aria-label="Billing period">
+            <button type="button" role="tab" aria-selected={billing === 'monthly'} className={billing === 'monthly' ? 'on' : ''} onClick={() => setBilling('monthly')}>Monthly</button>
+            <button type="button" role="tab" aria-selected={billing === 'yearly'} className={billing === 'yearly' ? 'on' : ''} onClick={() => setBilling('yearly')}>
+              Yearly <span className="price-save">Save {YEARLY_DISCOUNT_PERCENT}%</span>
+            </button>
+          </div>
+        )}
+
+        {plans && plans.length > 0 && (
           <div className="price-grid">
             {plans.map((plan) => {
-              const symbol = CURRENCY_SYMBOLS[plan.currency] || `${plan.currency} `;
+              const v = priceView(plan, billing);
+              const symbol = v.symbol;
               return (
                 <div key={plan.plan_id} className={'price-card' + (plan.highlight ? ' pop' : '')}>
+                  <div className="tier-row">
+                    <div className="tier">{plan.name}</div>
+                    {v.yearly && <span className="price-off">{v.save}% OFF</span>}
+                  </div>
                   {plan.highlight && <span className="price-badge">Most popular</span>}
-                  <div className="tier">{plan.name}</div>
-                  <span className="quota">{plan.prompts} tracked prompts / mo</span>
                   <p className="desc">{plan.blurb}</p>
                   <div className="amount">
                     <span className="cur">{symbol}</span>
-                    <span className="num">{formatPlanAmount(plan.amount, plan.currency)}</span>
-                    <span className="per">/mo</span>
+                    <span className="num">{v.perMonth}</span>
+                    <span className="per">/month</span>
                   </div>
-                  <div className="billed">billed annually</div>
-                  <hr />
+                  {plan.per_brand && (
+                    <div className="billed">From · {plan.brands_included} brands included{plan.extra_brand_price ? ` · +${symbol}${plan.extra_brand_price} per extra brand` : ''}</div>
+                  )}
+                  <div className="billed">{v.billed}</div>
+                  {v.yearly && (
+                    <div className="price-math">
+                      {v.rows.map(r => <div key={r.label} className={'row' + (r.kind ? ' ' + r.kind : '')}><span>{r.label}</span><span>{r.value}</span></div>)}
+                    </div>
+                  )}
+                  {plan.ranking_prompts != null && (
+                    <div className="price-prompts">
+                      <div><b>{plan.ranking_prompts}</b> ranking prompts{plan.per_brand ? ' per brand' : ''}</div>
+                      <div><b>{plan.tracked_prompts}</b> tracked prompts{plan.per_brand ? ' per brand' : ''}</div>
+                    </div>
+                  )}
                   <ul>
                     {plan.features.map((feature) => (
                       <li key={feature}>{CHECK}{feature}</li>
                     ))}
                   </ul>
-                  <a
-                    className={'btn' + (plan.highlight ? ' btn-primary' : ' btn-ghost-light')}
-                    href="#cta" onClick={(e) => { e.preventDefault(); onStartTrial?.(plan.plan_id); }}
-                  >
-                    Start 14-day trial
-                  </a>
+                  {plan.per_brand ? (
+                    <a className="btn btn-ghost-light" href="#cta" onClick={(e) => scrollToSection('cta', e)}>Talk to us</a>
+                  ) : (
+                    <a
+                      className={'btn' + (plan.highlight ? ' btn-primary' : ' btn-ghost-light')}
+                      href="#cta" onClick={(e) => { e.preventDefault(); onStartTrial?.(plan.plan_id); }}
+                    >
+                      Get started
+                    </a>
+                  )}
                 </div>
               );
             })}

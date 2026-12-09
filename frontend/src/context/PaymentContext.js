@@ -48,7 +48,7 @@ export function PaymentProvider({ children }) {
 
   return (
     <PaymentCtx.Provider value={{
-      isPaid: status.is_paid, lapsed: !!status.lapsed, lapseReason: status.lapse_reason, everPaid: !!status.ever_paid, paidUntil: status.paid_until, plan: status.plan, planName: status.plan_name,
+      isPaid: status.is_paid, lapsed: !!status.lapsed, lapseReason: status.lapse_reason, everPaid: !!status.ever_paid, paidUntil: status.paid_until, plan: status.plan, planName: status.plan_name, billing: status.billing || 'monthly',
       autoRenew: status.auto_renew, paymentMethodSummary: status.payment_method_summary,
       renewalStatus: status.renewal_status, renewalFailureReason: status.renewal_failure_reason,
       lastRenewalAttemptAt: status.last_renewal_attempt_at,

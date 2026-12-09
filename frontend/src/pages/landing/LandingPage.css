@@ -251,16 +251,27 @@
 .landingPage #pricing .sec-head { margin-bottom: 44px; }
 /* Holds the cards' space while the plans load, so the footer does not jump up into view and back down. */
 .landingPage .price-loading { text-align: center; color: var(--muted); padding: 24px 0; min-height: 560px; }
-.landingPage .price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
-.landingPage .price-card { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 30px; display: flex; flex-direction: column; min-width: 0; }
+.landingPage .price-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.landingPage .price-card { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 28px 24px; display: flex; flex-direction: column; min-width: 0; }
 .landingPage .price-card.pop { border: 2px solid var(--blue); box-shadow: 0 20px 48px rgba(30,79,216,.14); }
-.landingPage .price-badge { position: absolute; top: 24px; right: 24px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
+.landingPage .price-badge { position: absolute; top: -13px; right: 20px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
 .landingPage .price-card .tier { font-size: 18px; font-weight: 700; }
 .landingPage .price-card .quota { display: block; margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--blue); }
 .landingPage .price-card .desc { margin-top: 6px; font-size: 14px; color: var(--muted); }
 .landingPage .price-card .amount { margin-top: 18px; display: flex; align-items: baseline; flex-wrap: wrap; }
 .landingPage .price-card .amount .cur { font-size: 18px; font-weight: 700; color: var(--muted); }
 .landingPage .price-card .amount .num { font-size: 44px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.landingPage .price-cycle { display: flex; width: fit-content; margin: 0 auto 28px; gap: 2px; background: #eef0f6; border-radius: 999px; padding: 4px; }
+.landingPage .price-cycle button { border: none; background: transparent; padding: 9px 22px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+.landingPage .price-cycle button.on { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,.14); }
+.landingPage .price-save { font-size: 11px; font-weight: 700; color: #0e7a4f; background: #def7ec; padding: 2px 8px; border-radius: 999px; }
+.landingPage .price-card .amount .was { margin-left: 10px; font-size: 15px; color: var(--muted); text-decoration: line-through; }
+.landingPage .price-math { margin-top: 10px; font-size: 13.5px; color: var(--muted); background: #f3f5fb; border-radius: 12px; padding: 12px 14px; }
+.landingPage .price-math .row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+.landingPage .price-math .row.off { color: #0a6b47; font-weight: 600; }
+.landingPage .price-math .row.pay { color: #0f172a; font-weight: 700; border-top: 1px solid #dde1ee; margin-top: 5px; padding-top: 8px; }
+.landingPage .tier-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.landingPage .price-off { font-size: 12px; font-weight: 700; color: #0a6b47; background: #ddf6e9; border: 1.5px solid #7fd6aa; border-radius: 999px; padding: 3px 11px; white-space: nowrap; }
 .landingPage .price-card .amount .per { margin-left: 4px; font-size: 15px; color: var(--muted); }
 .landingPage .price-card .billed { margin-top: 2px; font-size: 13px; color: var(--muted); }
 .landingPage .price-card hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0 0; }
@@ -395,7 +406,6 @@
   .landingPage .features { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .landingPage .feature { padding: 20px; }
   .landingPage .price-card { padding: 24px; }
-  .landingPage .price-badge { top: 20px; right: 20px; }
   .landingPage .faq-list summary { padding: 16px 16px; font-size: 16px; }
   .landingPage .faq-list .a { padding: 0 16px 18px; font-size: 15px; }
   .landingPage .blog-card { flex-basis: 86%; padding: 20px; }
@@ -436,3 +446,12 @@
   .landingPage .menu-drop-panel { position: static; min-width: 0; padding: 0 0 8px; border: 0; border-radius: 0; box-shadow: none; }
   .landingPage .menu .menu-drop-panel a { padding: 10px 12px; min-height: 44px; border-top: 0; font-size: 15px; }
 }
+
+.landingPage .price-prompts { margin: 18px 0 14px; padding: 14px 16px; background: #f3f5fb; border-radius: 12px; font-size: 14px; line-height: 1.7; color: var(--muted); }
+.landingPage .price-prompts b { color: var(--blue); font-size: 17px; margin-right: 2px; }
+@media (max-width: 1180px) and (min-width: 1001px) { .landingPage .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.landingPage .price-card .amount .num { font-size: clamp(28px, 2.2vw, 38px); }
+.landingPage .price-card .amount .per { white-space: nowrap; }
+.landingPage .price-math { font-size: 12.5px; padding: 10px 12px; }
+.landingPage .price-math .row span:last-child { white-space: nowrap; flex-shrink: 0; }

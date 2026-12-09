@@ -22,7 +22,7 @@ function formatDate(iso) {
 
 export function BillingPage() {
   const {
-    isPaid, paidUntil, plan, planName, refresh,
+    isPaid, paidUntil, plan, planName, billing, refresh,
     autoRenew, paymentMethodSummary, renewalStatus, renewalFailureReason,
   } = usePayment();
   const { goScreen, logout } = useAuth();
@@ -71,12 +71,12 @@ export function BillingPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const selectPlan = async (planId) => {
+  const selectPlan = async (planId, billing = "monthly") => {
     setCheckoutStage('loading');
     setCheckoutError(null);
     setCheckoutResult(null);
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
       setCheckoutIntent(data);
       setCheckoutStage('ready');
     } catch (e) {
@@ -118,7 +118,7 @@ export function BillingPage() {
     { key: 'payment_intent_id', label: '', render: (v, row) => <button type="button" className={s.autoRenewToggleBtn} onClick={() => setDetailPayment(row)}>View details</button> },
   ];
 
-  const currentName = planName || catalog?.plans?.find(p => p.plan_id === plan)?.name || plan;
+  const currentName = (planName || catalog?.plans?.find(p => p.plan_id === plan)?.name || plan) + (isPaid && billing === 'yearly' ? ' (Yearly)' : '');
 
   return (
     <div className={s.page}>
@@ -203,6 +203,7 @@ export function BillingPage() {
             <PlanCards
               plans={catalog.plans}
               currentPlanId={plan}
+              defaultBilling={isPaid ? billing : 'monthly'}
               selectedPlanId={checkoutIntent?.plan_id}
               onSelect={selectPlan}
               disabled={checkoutStage === 'loading' || checkoutStage === 'confirming' || hasPending}
@@ -223,7 +224,7 @@ export function BillingPage() {
               <div style={{ marginTop: 14 }}><PaymentReceipt payment={checkoutResult} onContinue={cancelCheckout} continueLabel="Done" /></div>
             )}
             {checkoutStage === 'failed' && (checkoutResult || checkoutError) && (
-              <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id)} /></div>
+              <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id, checkoutIntent.billing)} /></div>
             )}
 
             {checkoutStage === 'ready' && checkoutIntent && (
@@ -232,7 +233,7 @@ export function BillingPage() {
                   <span className={s.checkoutPrice}>{checkoutIntent.amount} {checkoutIntent.currency} — {checkoutIntent.plan_name}</span>
                   <button type="button" className={s.cancelLink} onClick={cancelCheckout}>Cancel</button>
                 </div>
-                <AutoRenewNotice amount={checkoutIntent.amount} currency={checkoutIntent.currency} />
+                <AutoRenewNotice amount={checkoutIntent.amount} currency={checkoutIntent.currency} billing={checkoutIntent.billing} />
                 <PaymentDropIn
                   intent={checkoutIntent}
                   onSuccess={() => pollForConfirmation(checkoutIntent.payment_intent_id)}

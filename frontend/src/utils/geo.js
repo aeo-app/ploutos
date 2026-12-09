@@ -17,7 +17,9 @@ export function getBrowserCountry() {
 
 /** "9,999" for INR (lakh grouping), "1,299" elsewhere — whole numbers only, as plan prices are. */
 export function formatPlanAmount(amount, currency) {
-  const n = Math.round(parseFloat(amount));
-  if (!Number.isFinite(n)) return String(amount);
-  return n.toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US');
+  const v = parseFloat(amount);
+  if (!Number.isFinite(v)) return String(amount);
+  // Whole amounts show without decimals (S$50); a fractional amount keeps its cents ($31.20) so a yearly price is never rounded.
+  const whole = Math.abs(v - Math.round(v)) < 0.005;
+  return (whole ? Math.round(v) : v).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US', whole ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
