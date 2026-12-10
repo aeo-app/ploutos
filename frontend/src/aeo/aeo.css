@@ -745,3 +745,5 @@
 .seo-kw-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .seo-kw-label { font-size: 13px; font-weight: 700; color: var(--ae-text); }
 .seo-kw-select { flex: 1 1 320px; min-width: 0; max-width: 560px; font-weight: 600; cursor: pointer; }
+.ae-company-switch { align-self: flex-start; margin-top: 6px; font: inherit; font-size: 12px; font-weight: 700; color: var(--ae-primary); background: #fff; border: 1px solid #dcdaf7; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+.ae-company-switch:hover { background: #ecebff; }

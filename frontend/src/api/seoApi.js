@@ -1,7 +1,8 @@
 import { withTokenExpiry, ApiError } from "./authApi"; // shared ApiError class — see authApi.js comment
+import { getActiveWorkspace } from "../utils/workspace";
 
-export const BASE = "https://api.aeo-app.com/api/v1";
-// export const BASE = "http://localhost:8000/api/v1";
+// export const BASE = "https:/cd /api.aeo-app.com/api/v1";
+export const BASE = "http://localhost:8000/api/v1";
 
 export const checkAuthTokens = () => {
   const idToken = localStorage.getItem("id_token");
@@ -69,6 +70,8 @@ export const getAuthHeaders = () => {
     Authorization: `Bearer ${idToken}`, // Use id_token specifically
     "X-User-ID": userId, // Always include user_id
     ...(_actAs ? { "X-Act-As-User": _actAs } : {}),
+    // The domain being worked on (Agency accounts). Not sent for the account's own first domain, nor in an admin's customer view.
+    ...(!_actAs && getActiveWorkspace() && getActiveWorkspace() !== userId ? { "X-Workspace-ID": getActiveWorkspace() } : {}),
   };
 };
 

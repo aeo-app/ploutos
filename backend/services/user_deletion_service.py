@@ -98,9 +98,11 @@ def delete_everything(user_id: str) -> dict:
     from db.dynamo import _REGISTRY_PK, _get_table, _registry_sk
     from db.payments_dynamo import _get_payments_table
     from services import cognito_service
+    from core.workspaces import MAX_WORKSPACES, partition_id
+    parts = [partition_id(user_id, n) for n in range(1, MAX_WORKSPACES + 1)]      # the account's own data plus every extra domain
     done: dict = {}
     try:
-        done["scheduled_posts"] = delete_scheduled_posts(user_id)
+        done["scheduled_posts"] = sum(delete_scheduled_posts(u) for u in parts)
         done["page_invites"] = delete_page_invites(user_id)
     except ClientError as e:
         raise DeletionError("database", str(e), done)
@@ -109,13 +111,16 @@ def delete_everything(user_id: str) -> dict:
     except cognito_service.CognitoError as e:
         raise DeletionError("cognito", str(e), done)
     try:
-        done["s3_files"] = delete_s3_files(user_id)
+        done["s3_files"] = sum(delete_s3_files(u) for u in parts)
     except DeletionError as e:
         e.done = {**done, **e.done}; raise
     except ClientError as e:
         raise DeletionError("s3", str(e), done)
     try:
-        done["database_records"] = delete_partition(_get_table(), user_id)
+        done["database_records"] = sum(delete_partition(_get_table(), u) for u in parts)
+        from db.dynamo import _DOMAIN_OWNER_PK
+        claims = _query_all(_get_table(), KeyConditionExpression=Key("PK").eq(_DOMAIN_OWNER_PK), FilterExpression=Attr("owner_id").eq(user_id), ProjectionExpression="PK, SK")
+        done["domain_claims"] = _delete_keys(_get_table(), [{"PK": i["PK"], "SK": i["SK"]} for i in claims])
         done["payment_records"] = delete_partition(_get_payments_table(), user_id)
         _get_table().delete_item(Key={"PK": _REGISTRY_PK, "SK": _registry_sk(user_id)})
         done["registry_entry"] = 1

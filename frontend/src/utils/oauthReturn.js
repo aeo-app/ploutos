@@ -1,3 +1,4 @@
+import { workspaceScope } from './workspace';
 const STORAGE_KEY = 'oauth_return_page';
 
 /**
@@ -38,10 +39,10 @@ const ATTEMPT_KEY = 'aeo_connect_attempt';
 const PLATFORMS_OF_GROUP = { meta: ['facebook', 'instagram'], linkedin: ['linkedin'], google_business: ['google_business'], youtube: ['youtube'] };
 
 export function getConnectProgress() {
-  try { return JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}') || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(PROGRESS_KEY + workspaceScope()) || '{}') || {}; } catch { return {}; }
 }
 function writeProgress(map) {
-  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(map)); window.dispatchEvent(new Event('aeo-connect-progress')); } catch { /* optional */ }
+  try { localStorage.setItem(PROGRESS_KEY + workspaceScope(), JSON.stringify(map)); window.dispatchEvent(new Event('aeo-connect-progress')); } catch { /* optional */ }
 }
 export function markConnectInProgress(platforms) {
   const m = getConnectProgress();

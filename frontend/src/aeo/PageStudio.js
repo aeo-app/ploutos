@@ -6,10 +6,11 @@ import { PAGE_TEMPLATES, templateById, templateOfSuggestion, defaultTitle, pageK
 import { renderPageHtml, DEFAULT_THEME, forPreview } from './pageRender';
 import { ScaledFrame, StylePicker } from './PageUi';
 import { PageReader } from './PageReader';
+import { workspaceScope } from '../utils/workspace';
 
 const THEME_KEY = 'aeo_page_theme';
-export const loadTheme = () => { try { const t = JSON.parse(localStorage.getItem(THEME_KEY) || 'null'); return t && typeof t === 'object' ? t : null; } catch (e) { return null; } };
-export const saveTheme = (t) => { try { localStorage.setItem(THEME_KEY, JSON.stringify(t)); } catch (e) { /* private mode etc. — the choice just is not remembered */ } };
+export const loadTheme = () => { try { const t = JSON.parse(localStorage.getItem(THEME_KEY + workspaceScope()) || 'null'); return t && typeof t === 'object' ? t : null; } catch (e) { return null; } };
+export const saveTheme = (t) => { try { localStorage.setItem(THEME_KEY + workspaceScope(), JSON.stringify(t)); } catch (e) { /* private mode etc. — the choice just is not remembered */ } };
 
 /** What we can read from the customer's own website: brand colours and fonts. Asked for once per website. */
 export function useSiteStyle(url, company, onFound) {

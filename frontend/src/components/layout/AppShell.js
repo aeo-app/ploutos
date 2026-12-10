@@ -16,6 +16,7 @@ import { consumeRememberedPage, peekAdminConnect, consumeConnectAttempt, markCon
 import '../../aeo/aeo.css';
 import '../../aeo/dashboard.css';
 import '../../aeo/dashHome.css';
+import { workspaceScope } from '../../utils/workspace';
 
 const FEATURE_LABEL = {
   competitors: 'competitor analysis', keywords: 'keyword data', profile: 'company profiles',
@@ -38,7 +39,7 @@ const ANALYSIS_TYPE_TO_RESULT_KEY = {
 };
 
 const DASHBOARD_WAIT_MS = 10000;
-const ranKey = (email) => `aeo_has_run:${email || ''}`;
+const ranKey = (email) => `aeo_has_run:${email || ''}${workspaceScope()}`;
 
 function rememberedRan(email) {
   try { return localStorage.getItem(ranKey(email)) === '1'; } catch { return false; }

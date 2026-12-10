@@ -62,6 +62,8 @@ from boto3.dynamodb.types import TypeDeserializer
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
+from core.workspaces import owner_of, partition_id
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -639,6 +641,109 @@ def check_and_lock_domain(user_id: str, url: str, company_name: str) -> None:
         return
     if existing["domain"] != domain:
         raise DomainMismatchError(existing["domain"], domain)
+
+
+# ── Domain workspaces (Agency multi-domain) ─────────────────────────────────
+# A workspace is one domain with its own partition (see core/workspaces.py). The records that describe them live in
+# the OWNER's partition:   SK = "WORKSPACE#<n>"   { domain, name, status: active|archived, created_at }
+# Workspace 1 is the owner's own partition; an owner who analysed a domain before this feature has a DOMAIN_LOCK there,
+# which list_workspaces() presents as workspace 1 without writing anything (no migration).
+# A global index  PK = "DOMAIN_OWNER", SK = <domain>  stops one domain being added to two accounts.
+_WORKSPACE_PREFIX = "WORKSPACE#"
+_DOMAIN_OWNER_PK = "DOMAIN_OWNER"
+
+
+def _workspace_sk(number: int) -> str:
+    return f"{_WORKSPACE_PREFIX}{number}"
+
+
+def _workspace_view(owner_id: str, number: int, item: dict) -> dict:
+    return {
+        "id": partition_id(owner_id, number),
+        "number": number,
+        "domain": item.get("domain", ""),
+        "name": item.get("name") or item.get("domain", ""),
+        "status": item.get("status", "active"),
+        "country": item.get("country", ""),
+        "email": item.get("email", ""),
+        "created_at": item.get("created_at", ""),
+    }
+
+
+def list_workspaces(owner_id: str) -> list[dict]:
+    """The owner's workspaces, by slot number. Slot 1 is synthesised from the pre-existing domain lock when it has no record."""
+    table = _get_table()
+    try:
+        resp = table.query(KeyConditionExpression=Key("PK").eq(_pk(owner_id)) & Key("SK").begins_with(_WORKSPACE_PREFIX))
+        out = {}
+        for raw in resp.get("Items", []):
+            item = _from_dynamo(raw)
+            try:
+                n = int(str(item["SK"]).split("#", 1)[1])
+            except (KeyError, ValueError, IndexError):
+                continue
+            out[n] = _workspace_view(owner_id, n, item)
+        if 1 not in out:
+            lock = get_user_domain_lock(owner_id)
+            if lock and lock.get("domain"):
+                out[1] = _workspace_view(owner_id, 1, {"domain": lock["domain"], "name": lock.get("company_name") or lock["domain"],
+                                                       "created_at": lock.get("locked_at", "")})
+        return [out[n] for n in sorted(out)]
+    except ClientError as e:
+        logger.error(f"[dynamo] list_workspaces failed: {e.response['Error']}")
+        raise
+
+
+def get_workspace(owner_id: str, number: int) -> Optional[dict]:
+    return next((w for w in list_workspaces(owner_id) if w["number"] == number), None)
+
+
+def claim_domain(domain: str, owner_id: str) -> bool:
+    """Reserve a domain for an account. True when it was free or already this account's."""
+    table = _get_table()
+    try:
+        table.put_item(
+            Item={"PK": _DOMAIN_OWNER_PK, "SK": domain, "owner_id": owner_id, "claimed_at": _now_iso()},
+            ConditionExpression="attribute_not_exists(PK) OR owner_id = :o",
+            ExpressionAttributeValues={":o": owner_id},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        logger.error(f"[dynamo] claim_domain failed: {e.response['Error']}")
+        raise
+
+
+def create_workspace(owner_id: str, number: int, domain: str, name: str, country: str = "", email: str = "") -> dict:
+    """Write the workspace record and lock its partition to the domain (so analyses in it can only be for that domain)."""
+    table = _get_table()
+    item = {"PK": _pk(owner_id), "SK": _workspace_sk(number), "owner_id": owner_id, "number": number,
+            "domain": domain, "name": name or domain, "country": country, "email": email, "status": "active", "created_at": _now_iso()}
+    try:
+        table.put_item(Item=_to_dynamo(item), ConditionExpression="attribute_not_exists(PK)")
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError("That workspace slot is already used.")
+        logger.error(f"[dynamo] create_workspace failed: {e.response['Error']}")
+        raise
+    if not get_user_domain_lock(partition_id(owner_id, number)):
+        _set_user_domain_lock(partition_id(owner_id, number), domain, name or domain)
+    return _workspace_view(owner_id, number, item)
+
+
+def update_workspace(owner_id: str, number: int, *, name: Optional[str] = None, status: Optional[str] = None,
+                     country: Optional[str] = None) -> Optional[dict]:
+    """Rename or archive/restore. Slot 1 without a record (a pre-existing domain) gets its record on first change."""
+    current = get_workspace(owner_id, number)
+    if current is None:
+        return None
+    item = {"PK": _pk(owner_id), "SK": _workspace_sk(number), "owner_id": owner_id, "number": number,
+            "domain": current["domain"], "name": name or current["name"], "status": status or current["status"],
+            "country": country or current.get("country", ""), "email": current.get("email", ""),
+            "created_at": current["created_at"] or _now_iso()}
+    _get_table().put_item(Item=_to_dynamo(item))
+    return _workspace_view(owner_id, number, item)
 
 
 # ── Canva integration (connection + saved posters) ──────────────────────────
@@ -1385,7 +1490,7 @@ def get_registered_user(user_id: str) -> Optional[dict]:
     be unnecessary overhead."""
     table = _get_table()
     try:
-        resp = table.get_item(Key={"PK": _REGISTRY_PK, "SK": _registry_sk(user_id)})
+        resp = table.get_item(Key={"PK": _REGISTRY_PK, "SK": _registry_sk(owner_of(user_id))})
         item = resp.get("Item")
         return _from_dynamo(item) if item else None
     except ClientError as e:
@@ -1413,7 +1518,7 @@ def list_all_users(limit: int = 200) -> list[dict]:
 def is_admin(user_id: str) -> bool:
     table = _get_table()
     try:
-        resp = table.get_item(Key={"PK": _pk(user_id), "SK": _admin_role_sk()})
+        resp = table.get_item(Key={"PK": _pk(owner_of(user_id)), "SK": _admin_role_sk()})
         item = resp.get("Item")
         return bool(item and item.get("is_admin"))
     except ClientError as e:

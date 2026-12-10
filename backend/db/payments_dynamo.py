@@ -31,7 +31,13 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
-from db.dynamo import _from_dynamo, _now_iso, _pk, _to_dynamo
+from core.workspaces import owner_of
+from db.dynamo import _from_dynamo, _now_iso, _pk as _data_pk, _to_dynamo
+
+
+def _pk(user_id: str) -> str:
+    """Payments and entitlements belong to the ACCOUNT: a domain workspace id resolves to its owner."""
+    return _data_pk(owner_of(user_id))
 
 load_dotenv()
 

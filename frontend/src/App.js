@@ -4,6 +4,8 @@ import './styles/globals.css';
 import { AppProvider, useApp }   from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PaymentProvider } from './context/PaymentContext';
+import { WorkspaceProvider, useWorkspaces } from './context/WorkspaceContext';
+import { WorkspacesPage } from './pages/WorkspacesPage';
 import { AppShell }              from './components/layout/AppShell';
 import { AeoProvider }           from './aeo/AeoContext';
 import { Toasts }                from './components/ui/Toast';
@@ -86,6 +88,26 @@ function ProfileGate({ children }) {
   return children(profile);
 }
 
+/**
+ * Domain gate. An account with several domains (Agency) picks one first; its dashboard then shows only that domain.
+ * Switching remounts everything below (the key), so no data, form or cached result can carry over from the previous domain.
+ */
+function WorkspaceGate({ profile, children }) {
+  const ws = useWorkspaces();
+  if (ws.waiting) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--c-slate-50)' }}>
+        <div style={{ width: 28, height: 28, border: '3px solid var(--c-slate-200)', borderTopColor: 'var(--c-indigo-600)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+        <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
+      </div>
+    );
+  }
+  if (ws.needsPick) return <WorkspacesPage />;
+  // The selected domain's own name and website replace the account's profile ones, so every form and report starts on it.
+  const shown = ws.multi && ws.active ? { ...profile, company_name: ws.active.name || ws.active.domain, domain: ws.active.domain, country: ws.active.country || profile.country } : profile;
+  return <React.Fragment key={ws.multi && ws.activeId ? ws.activeId : 'own'}>{children(shown)}</React.Fragment>;
+}
+
 function Root() {
   const { auth } = useAuth();
 
@@ -120,13 +142,19 @@ function Root() {
     <ProfileGate>
       {(profile) => (
         <PaymentProvider>
-          <AppProvider>
-            <AeoProvider>
-              <AdminAwareRoot profile={profile} />
-            </AeoProvider>
-            <Toasts />
-            <PaywallHost />
-          </AppProvider>
+          <WorkspaceProvider>
+            <WorkspaceGate profile={profile}>
+              {(shownProfile) => (
+                <AppProvider>
+                  <AeoProvider>
+                    <AdminAwareRoot profile={shownProfile} />
+                  </AeoProvider>
+                  <Toasts />
+                  <PaywallHost />
+                </AppProvider>
+              )}
+            </WorkspaceGate>
+          </WorkspaceProvider>
         </PaymentProvider>
       )}
     </ProfileGate>

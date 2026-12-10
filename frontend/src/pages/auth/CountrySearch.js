@@ -9,7 +9,7 @@ function newSession() {
   return window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function countryName(code) {
+export function countryName(code) {
   try {
     return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code;
   } catch (_) {

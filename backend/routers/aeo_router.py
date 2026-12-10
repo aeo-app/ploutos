@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 
 from core.security import get_current_user_id, get_real_user_id, require_paid_access
+from core.workspaces import owner_of
 from core.plan_limits import blog_allowance, content_allowance, weekly_limits
 from core.paywall import paywall_guard, payment_required, raise_if_lapsed, subscription_state
 from core import starter_pass
@@ -189,7 +190,7 @@ def _analysis_quota(user_id: str, acting_admin: bool = False) -> dict:
 
 
 def _acting_admin(real: str = Depends(get_real_user_id), current: str = Depends(get_current_user_id)) -> bool:
-    return real != current        # get_current_user_id only differs for a verified admin acting as a customer
+    return owner_of(current) != real        # the account only differs for a verified admin acting as a customer (a domain workspace is still the same account)
 
 
 @router.get("/poster-status", summary="Can this account create posters now? When does the next poster generation open?")
@@ -1045,7 +1046,7 @@ def _clean_str_list(values: list[str], limit: int, max_len: int = 300) -> list[s
 
 @router.get("/whoami", summary="Whose data the server will use for this request (lets an admin's customer view prove it is acting as the customer)")
 def whoami(real: str = Depends(get_real_user_id), current: str = Depends(get_current_user_id)):
-    return {"signed_in_as": real, "working_on": current, "acting": real != current}
+    return {"signed_in_as": real, "working_on": current, "acting": owner_of(current) != real}
 
 
 @router.get("/state", response_model=AeoState, summary="Saved custom prompts/competitors, selection, links and approvals")

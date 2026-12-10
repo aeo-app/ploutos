@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from fastapi.responses import RedirectResponse
 
 from core.security import get_current_user_id, get_real_user_id, require_admin
+from core.workspaces import owner_of
 from services import poster_weeks
 from core.paywall import paywall_guard
 from db import (
@@ -446,7 +447,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
     The app calls this for each poster when a calendar is created (and when the user
     clicks "Create Poster" on one day).
     """
-    acting = real_user_id != user_id
+    acting = real_user_id != owner_of(user_id)
     # Posters are created one week at a time, up to what the plan includes; a later week only from its first day (and, from month 2, once paid).
     monthly = str(req.day_date).startswith("aeo-")      # the AEO social calendar; other poster pages are not on this rule
     if monthly:

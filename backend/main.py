@@ -248,7 +248,7 @@ async def _no_shared_caching(request, call_next):
     if request.headers.get("authorization") and "cache-control" not in response.headers:
         response.headers["Cache-Control"] = "private, no-store"
         existing = response.headers.get("vary")
-        response.headers["Vary"] = (existing + ", " if existing else "") + "Authorization, X-Act-As-User, X-User-ID"
+        response.headers["Vary"] = (existing + ", " if existing else "") + "Authorization, X-Act-As-User, X-User-ID, X-Workspace-ID"
     return response
 
 
@@ -266,6 +266,7 @@ from routers.admin_aeo_router import router as admin_aeo_router
 from routers.trial_router import router as trial_router
 from routers.insights_router import router as insights_router
 from routers.places_router import router as places_router
+from routers.workspace_router import router as workspace_router
 
 app.include_router(auth_router)
 app.include_router(seo_router)
@@ -281,6 +282,7 @@ app.include_router(admin_aeo_router)
 app.include_router(trial_router)
 app.include_router(insights_router)
 app.include_router(places_router)
+app.include_router(workspace_router)
 
 
 @app.get("/", tags=["Health"])

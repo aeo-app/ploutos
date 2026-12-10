@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
-from core.security import get_real_user_id as get_current_user_id  # never "act as" a customer here
+from core.security import get_real_workspace_id as get_current_user_id  # never "act as" a customer here; the signed-in person's own domain workspace
 # Uploads are the one exception: an admin preparing a post for a customer uploads the picture or reel INTO the customer's
 # account, so the customer's own publish (and the admin's publish for them) can read it.
 # Whose account a connection is saved on: the signed-in user, or — for a verified admin using Customer view —

@@ -172,17 +172,17 @@ def get_real_user_id(
     )
 
 
-def get_current_user_id(
+def get_owner_id(
     real: str = Depends(get_real_user_id),
     authorization: Optional[str] = Header(None, alias="Authorization"),
     x_act_as_user: Optional[str] = Header(None, alias="X-Act-As-User"),
     act_as: Optional[str] = Query(None, alias="act_as"),
 ) -> str:
     """
-    The user whose data a request works on. Normally the signed-in user. When a
-    verified admin sends X-Act-As-User, it is that customer, so the admin sees
-    and edits exactly what the customer would. Non-admins sending the header are
+    The ACCOUNT a request belongs to. Normally the signed-in user. When a verified admin sends X-Act-As-User, it is
+    that customer, so the admin sees and edits exactly what the customer would. Non-admins sending the header are
     rejected (never silently ignored) so it can't be used to probe other accounts.
+    Billing, plan and the list of domains are owner-level; data endpoints use get_current_user_id (the domain).
     """
     # The header is the normal way; the query parameter does the same for setups where a gateway or proxy drops
     # custom headers. Either way the caller must be a verified admin.
@@ -194,6 +194,44 @@ def get_current_user_id(
         if not _is_admin(real):
             raise HTTPException(status_code=403, detail="Admin access required.")
     return target
+
+
+def resolve_workspace(owner_id: str, workspace_id: Optional[str]) -> str:
+    """
+    The data partition a request works on. No header (or the owner's own id) is the first domain, which is the owner's
+    own partition, so existing accounts and clients that never send the header behave exactly as before.
+    Any other id must be '<owner>::wsN' of THIS owner and be an active workspace; otherwise it is refused, so one
+    account can never read another's domain data by guessing an id.
+    """
+    from core.workspaces import is_workspace_of, number_of
+    ws = (workspace_id or "").strip()
+    if not ws or ws == owner_id:
+        return owner_id
+    if not is_workspace_of(ws, owner_id) or number_of(ws) < 2:
+        raise HTTPException(status_code=403, detail="That domain does not belong to this account.")
+    from db.dynamo import get_workspace
+    rec = get_workspace(owner_id, number_of(ws))
+    if not rec:
+        raise HTTPException(status_code=404, detail="Domain not found.")
+    if rec.get("status") == "archived":
+        raise HTTPException(status_code=403, detail="This domain is archived. Restore it to use it again.")
+    return ws
+
+
+def get_current_user_id(
+    owner: str = Depends(get_owner_id),
+    x_workspace_id: Optional[str] = Header(None, alias="X-Workspace-ID"),
+) -> str:
+    """The data partition (domain workspace) a request works on — the owner's own id unless X-Workspace-ID names another."""
+    return resolve_workspace(owner, x_workspace_id)
+
+
+def get_real_workspace_id(
+    real: str = Depends(get_real_user_id),
+    x_workspace_id: Optional[str] = Header(None, alias="X-Workspace-ID"),
+) -> str:
+    """Like get_current_user_id but never 'acts as' a customer: the signed-in person's own domain workspace."""
+    return resolve_workspace(real, x_workspace_id)
 
 
 # ── Payment gate ─────────────────────────────────────────────────────────────

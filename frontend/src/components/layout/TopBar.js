@@ -3,6 +3,7 @@ import { useApp }  from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useViewAs } from '../../context/ViewAsContext';
 import { useAeo } from '../../aeo/AeoContext';
+import { useWorkspaces } from '../../context/WorkspaceContext';
 import { Icon } from '../../aeo/Icon';
 import { fmtDate } from '../../aeo/utils';
 import { HowItWorksModal } from '../../aeo/HowItWorks';
@@ -38,6 +39,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
   const { state } = useApp();
   const { auth, logout } = useAuth();
   const { runAnalysis, loading, quota, analysis, lastRun } = useAeo();
+  const ws = useWorkspaces();
   const locked = !!quota && quota.can_run === false;
   const lockedUntil = locked && quota.next_available ? new Date(quota.next_available).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
   const [menuOpen, setMenuOpen] = useState(false);
@@ -59,6 +61,8 @@ export function TopBar({ onMenu, onEnterAdminView }) {
           <div className="ae-drop">
             {user?.name && <div style={{ color: 'var(--ae-text)', fontWeight: 700 }}>{user.name}</div>}
             {user?.email && <div>{user.email}</div>}
+            {ws.multi && ws.active && !viewAs && <div style={{ fontSize: 12, marginTop: 4 }}>Domain: {ws.active.domain}</div>}
+            {ws.multi && !viewAs && <button onClick={() => { setMenuOpen(false); ws.openPicker(); }}>⇄ Switch domain</button>}
             {viewAs
               ? <div style={{ fontSize: 12, marginTop: 6 }}>Admin view of this customer</div>
               : <button onClick={() => { setMenuOpen(false); logout(); }}>↩ Sign out</button>}
@@ -123,6 +127,8 @@ export function TopBar({ onMenu, onEnterAdminView }) {
               <div className="ae-drop">
                 {user?.name && <div style={{ color: 'var(--ae-text)', fontWeight: 700 }}>{user.name}</div>}
                 {user?.email && <div>{user.email}</div>}
+                {ws.multi && ws.active && !viewAs && <div style={{ fontSize: 12, marginTop: 4 }}>Domain: {ws.active.domain}</div>}
+                {ws.multi && !viewAs && <button onClick={() => { setMenuOpen(false); ws.openPicker(); }}>⇄ Switch domain</button>}
                 {viewAs
                   ? <div style={{ fontSize: 12, marginTop: 6 }}>Admin view of this customer</div>
                   : <button onClick={() => { setMenuOpen(false); logout(); }}>↩ Sign out</button>}

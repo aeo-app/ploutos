@@ -106,7 +106,8 @@ def paywall_guard(
     current: str = Depends(get_current_user_id),
 ) -> None:
     """Route dependency: `@router.post(..., dependencies=[Depends(paywall_guard)])`."""
-    if real != current:         # a verified admin working inside a customer's account is never blocked
+    from core.workspaces import owner_of
+    if owner_of(current) != real:         # a verified admin working inside a customer's account is never blocked
         return
     raise_if_lapsed(real)
 

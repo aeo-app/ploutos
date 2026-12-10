@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAeo } from '../../aeo/AeoContext';
+import { useWorkspaces } from '../../context/WorkspaceContext';
 import { fmtDate } from '../../aeo/utils';
 import { Icon } from '../../aeo/Icon';
 import Logo from '../../assets/screens/aeo-icon.png';
@@ -11,6 +12,7 @@ const NAV_ICON = { home: 'layout-dashboard', report: 'chart-column', aeoPrompts:
 export function Sidebar({ open, onClose }) {
   const { state, setPage } = useApp();
   const { analysis, saved, lastRun } = useAeo();
+  const ws = useWorkspaces();
   const r = state.request;
   const da = state.results.domainAuthority || state.results.fullReport?.domain_authority_strategy;
 
@@ -61,6 +63,7 @@ export function Sidebar({ open, onClose }) {
             <small>ANALYSING</small>
             <b>{r.company_name}</b>
             <span>{[domain, r.market].filter(Boolean).join(' · ')}</span>
+            {ws.multi && <button type="button" className="ae-company-switch" onClick={() => { ws.openPicker(); onClose?.(); }} data-testid="switch-domain">Switch domain</button>}
           </div>
         )}
 
