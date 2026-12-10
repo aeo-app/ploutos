@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { PaymentProvider } from './context/PaymentContext';
 import { WorkspaceProvider, useWorkspaces } from './context/WorkspaceContext';
 import { WorkspacesPage } from './pages/WorkspacesPage';
+import { AccountProvider } from './context/AccountContext';
 import { AppShell }              from './components/layout/AppShell';
 import { AeoProvider }           from './aeo/AeoContext';
 import { Toasts }                from './components/ui/Toast';
@@ -141,6 +142,7 @@ function Root() {
   return (
     <ProfileGate>
       {(profile) => (
+        <AccountProvider profile={profile}>
         <PaymentProvider>
           <WorkspaceProvider>
             <WorkspaceGate profile={profile}>
@@ -156,6 +158,7 @@ function Root() {
             </WorkspaceGate>
           </WorkspaceProvider>
         </PaymentProvider>
+        </AccountProvider>
       )}
     </ProfileGate>
   );

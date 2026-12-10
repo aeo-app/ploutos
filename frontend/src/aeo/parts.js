@@ -241,6 +241,7 @@ function SocialChannelsCardInner() {
               <div className="ae-col" style={{ minWidth: 0 }}>
                 <span style={{ fontWeight: 700, fontSize: 14 }}>{ch.name}</span>
                 <span style={{ fontSize: 12, color: 'var(--ae-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{handle}</span>
+                {connected && st.profile_url && <a href={st.profile_url} target="_blank" rel="noopener noreferrer" data-testid={`profile-link-${id}`} title="Open this page to check it is the right one" style={{ fontSize: 11.5, fontWeight: 700, color: '#4338ca', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{st.profile_url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')} ↗</a>}
                 {found[FOUND_KEY[id]] && <a href={found[FOUND_KEY[id]]} target="_blank" rel="noreferrer" style={{ fontSize: 11.5, fontWeight: 700, color: '#047857', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title="Found on your website">✓ Found on your website: {shortLink(found[FOUND_KEY[id]]).replace(/^[a-z]+\.com\//i, '')}</a>}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

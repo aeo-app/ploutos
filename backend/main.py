@@ -267,6 +267,7 @@ from routers.trial_router import router as trial_router
 from routers.insights_router import router as insights_router
 from routers.places_router import router as places_router
 from routers.workspace_router import router as workspace_router
+from routers.team_router import router as team_router
 
 app.include_router(auth_router)
 app.include_router(seo_router)
@@ -283,6 +284,7 @@ app.include_router(trial_router)
 app.include_router(insights_router)
 app.include_router(places_router)
 app.include_router(workspace_router)
+app.include_router(team_router)
 
 
 @app.get("/", tags=["Health"])

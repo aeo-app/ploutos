@@ -31,12 +31,13 @@ const META = {
   relocationCalendar: ['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   report:         ['Full Report', 'Everything about how you show up in AI search, on one page'],
   history:        ['History', 'Everything you have generated'],
+  team:           ['Team', 'People who can work in this account'],
   billing:        ['Billing & Plans', 'Your plan, payment method and payment history'],
 };
 const RERUN_PAGES = new Set(['home', 'aeoPrompts', 'aeoCompetitors']);
 
 export function TopBar({ onMenu, onEnterAdminView }) {
-  const { state } = useApp();
+  const { state, setPage } = useApp();
   const { auth, logout } = useAuth();
   const { runAnalysis, loading, quota, analysis, lastRun } = useAeo();
   const ws = useWorkspaces();
@@ -63,6 +64,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
             {user?.email && <div>{user.email}</div>}
             {ws.multi && ws.active && !viewAs && <div style={{ fontSize: 12, marginTop: 4 }}>Domain: {ws.active.domain}</div>}
             {ws.multi && !viewAs && <button onClick={() => { setMenuOpen(false); ws.openPicker(); }}>⇄ Switch domain</button>}
+            {!viewAs && <button onClick={() => { setMenuOpen(false); setPage('team'); }} data-testid="menu-team">Team</button>}
             {viewAs
               ? <div style={{ fontSize: 12, marginTop: 6 }}>Admin view of this customer</div>
               : <button onClick={() => { setMenuOpen(false); logout(); }}>↩ Sign out</button>}
@@ -129,6 +131,7 @@ export function TopBar({ onMenu, onEnterAdminView }) {
                 {user?.email && <div>{user.email}</div>}
                 {ws.multi && ws.active && !viewAs && <div style={{ fontSize: 12, marginTop: 4 }}>Domain: {ws.active.domain}</div>}
                 {ws.multi && !viewAs && <button onClick={() => { setMenuOpen(false); ws.openPicker(); }}>⇄ Switch domain</button>}
+                {!viewAs && <button onClick={() => { setMenuOpen(false); setPage('team'); }} data-testid="menu-team">Team</button>}
                 {viewAs
                   ? <div style={{ fontSize: 12, marginTop: 6 }}>Admin view of this customer</div>
                   : <button onClick={() => { setMenuOpen(false); logout(); }}>↩ Sign out</button>}

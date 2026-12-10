@@ -114,6 +114,20 @@ resource "aws_cognito_user_pool" "main" {
     }
   }
 
+  # Team members: the registered (owner) user's id. Empty for account owners. Set server-side only (see
+  # services.cognito_service.create_team_member) — it is NOT in the app client's write_attributes, so a user can't
+  # change it. For an EXISTING pool run infra/add_parent_id_attribute.py instead (terraform can't alter a live schema).
+  schema {
+    name                = "parent_id"
+    attribute_data_type = "String"
+    developer_only_attribute = false
+    mutable             = true
+    string_attribute_constraints {
+      min_length = 0
+      max_length = 64
+    }
+  }
+
   schema {
     name                = "country"
     attribute_data_type = "String"
@@ -168,7 +182,7 @@ resource "aws_cognito_user_pool_client" "api" {
   # defaults to "all schema attributes", which works but is less clear about
   # intent) — must list the new custom:company_name/custom:domain attributes
   # here too, or AdminUpdateUserAttributes/GetUser calls for them will fail.
-  read_attributes  = ["email", "name", "custom:company_name", "custom:domain", "custom:country"]
+  read_attributes  = ["email", "name", "custom:company_name", "custom:domain", "custom:country", "custom:parent_id"]
   write_attributes = ["email", "name", "custom:company_name", "custom:domain", "custom:country"]
 }
 
@@ -210,6 +224,20 @@ output "jwks_url" {
 # Manage membership via services/cognito_service.py's add_user_to_group/
 # remove_user_from_group (called from POST /api/v1/admin/users/{id}/set-admin),
 # or directly in the AWS Console under this user pool's Groups tab.
+resource "aws_cognito_user_group" "registered_users" {
+  name         = "RegisteredUsers"
+  user_pool_id = aws_cognito_user_pool.main.id
+  description  = "Account owners: people who signed up and own an account (and its billing). Team members are in TeamMembers."
+  precedence   = 10
+}
+
+resource "aws_cognito_user_group" "team_members" {
+  name         = "TeamMembers"
+  user_pool_id = aws_cognito_user_pool.main.id
+  description  = "Employees added by a registered user. Their custom:parent_id is the owner's user id."
+  precedence   = 20
+}
+
 resource "aws_cognito_user_group" "admins" {
   name         = "Admins"
   user_pool_id = aws_cognito_user_pool.main.id

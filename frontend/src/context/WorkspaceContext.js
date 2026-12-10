@@ -7,7 +7,7 @@ import {
 
 const Ctx = createContext(null);
 const uidOf = () => { try { return localStorage.getItem('user_id') || ''; } catch { return ''; } };
-const EMPTY = { loaded: false, items: [], multi: false, slotsTotal: 1 };
+const EMPTY = { loaded: false, items: [], multi: false, slotsTotal: 1, plan: '' };
 
 /**
  * The customer's domains. Only an account with several domains (the Agency plan) ever sees a domain screen;
@@ -23,7 +23,7 @@ export function WorkspaceProvider({ children }) {
   const apply = useCallback((d) => {
     const items = d.workspaces || [];
     const multi = !!d.multi_domain;
-    setData({ loaded: true, items, multi, slotsTotal: d.slots_total || 1 });
+    setData({ loaded: true, items, multi, slotsTotal: d.slots_total || 1, plan: d.plan || '' });
     rememberMultiDomain(uid, multi);
     setActiveId((cur) => {
       let next = '';

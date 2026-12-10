@@ -34,6 +34,7 @@ export function ManageAccounts({ soc, onClose }) {
               <div key={c.id} className="dv-mrow" style={{ borderTop: i ? '1px solid #f0f0f6' : 0 }}>
                 <div className="dv-ico lg" style={{ background: c.bg, color: c.fg }}><Icon name={c.icon} size={18} /></div>
                 <div className="dv-grow"><span style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 12, color: col }}>{txt}</span>
+                  {c.key === 'connected' && c.profileUrl && <a href={c.profileUrl} target="_blank" rel="noopener noreferrer" data-testid={`profile-link-${c.id}`} title="Open this page to check it is the right one" style={{ fontSize: 12, fontWeight: 600, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.profileLabel} ↗</a>}
                   {c.note && <span style={{ fontSize: 11, color: '#92400e', display: 'block' }}>{c.note}</span>}
                   {acting && c.detail && <span style={{ fontSize: 11, color: '#6b7280', display: 'block', wordBreak: 'break-word' }}>Platform said: {c.detail}</span>}
                   {c.foundUrl && c.key !== 'connected' && <a href={c.foundUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Found on your website: {c.foundLabel}</a>}</div>

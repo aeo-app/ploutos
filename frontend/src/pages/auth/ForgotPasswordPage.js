@@ -21,6 +21,22 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * signup and verification already use, so the reset code entry and new
  * password entry look and behave identically to the rest of the auth flow.
  */
+function InviteSteps({ active }) {
+  const items = [
+    'Press “Send OTP”. We email a 6-digit code (OTP) to you.',
+    'Enter the OTP and choose your own password.',
+    'Sign in with your email and the new password.',
+  ];
+  return (
+    <div style={{ background: '#f1eefc', border: '1px solid #ddd8f5', borderRadius: 12, padding: '12px 16px', margin: '0 0 18px' }} data-testid="invite-steps">
+      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>You have been invited. To get started you need to set a password:</div>
+      <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6, color: '#3f3b63' }}>
+        {items.map((t, i) => <li key={i} style={{ fontWeight: i + 1 === active ? 700 : 400 }}>{t}</li>)}
+      </ol>
+    </div>
+  );
+}
+
 export function ForgotPasswordPage() {
   const { auth, goScreen, setPending } = useAuth();
 
@@ -36,6 +52,7 @@ export function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const resetOtpRef = useRef(null);
 
+  const invited = !!auth.invited;
   const masked = email.replace(/(.{2}).+(@.+)/, '$1***$2');
 
   const emailErr = emailTouched && (!email.trim() || !EMAIL_RE.test(email))
@@ -122,8 +139,8 @@ export function ForgotPasswordPage() {
           <motion.div className={s.successRing} animate={{ scale: [1, 1.06, 1] }} transition={{ repeat: 2, duration: 0.5 }}>
             ✓
           </motion.div>
-          <div className={s.successTitle}>Password reset</div>
-          <div className={s.successSub}>You can now sign in with your new password.</div>
+          <div className={s.successTitle}>{invited ? 'Your password is set' : 'Password reset'}</div>
+          <div className={s.successSub}>{invited ? `Sign in with ${email.trim()} and the password you just chose.` : 'You can now sign in with your new password.'}</div>
         </motion.div>
         <Button fullWidth size="lg" onClick={() => goScreen('login')} style={{ marginTop: 20 }}>
           Back to sign in →
@@ -141,6 +158,7 @@ export function ForgotPasswordPage() {
         </div>
 
         <h1 className={s.cardTitle}>Check your inbox</h1>
+        {invited && <InviteSteps active={2} />}
         <p className={s.cardSub}>
           We sent a 6-digit reset code to{' '}
           <strong style={{ color: 'var(--c-indigo-600)' }}>{masked}</strong>. Enter it below along with your new password.
@@ -241,9 +259,12 @@ export function ForgotPasswordPage() {
         Step 1 of 2 — Reset password
       </div>
 
-      <h1 className={s.cardTitle}>Forgot your password?</h1>
+      <h1 className={s.cardTitle}>{invited ? 'Set your password' : 'Forgot your password?'}</h1>
+      {invited && <InviteSteps active={1} />}
       <p className={s.cardSub}>
-        Enter the email on your account and we'll send you a 6-digit code to reset your password.
+        {invited
+          ? 'This is the email you were invited with. Check it is right, then press the button.'
+          : "Enter the email on your account and we'll send you a 6-digit code to reset your password."}
       </p>
 
       <form onSubmit={handleSendCode} noValidate>
@@ -275,7 +296,7 @@ export function ForgotPasswordPage() {
         )}
 
         <Button type="submit" fullWidth size="lg" loading={loading} disabled={loading}>
-          {loading ? 'Sending code…' : 'Send reset code →'}
+          {loading ? 'Sending code…' : invited ? 'Send OTP →' : 'Send reset code →'}
         </Button>
       </form>
 

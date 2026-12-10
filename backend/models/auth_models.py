@@ -223,6 +223,8 @@ class ProfileResponse(BaseModel):
     country:      Optional[str] = None
     has_profile:  bool  # False = must complete company, domain, and country
     is_admin:     bool = False
+    is_employee:  bool = False            # a team member working inside someone else's account
+    parent_id:    Optional[str] = None    # the account owner's user id (team members only)
 
 
 class SetProfileRequest(BaseModel):

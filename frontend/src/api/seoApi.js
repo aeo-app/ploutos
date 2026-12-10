@@ -1,8 +1,8 @@
 import { withTokenExpiry, ApiError } from "./authApi"; // shared ApiError class — see authApi.js comment
 import { getActiveWorkspace } from "../utils/workspace";
 
-// export const BASE = "https:/cd /api.aeo-app.com/api/v1";
-export const BASE = "http://localhost:8000/api/v1";
+export const BASE = "https://api.aeo-app.com/api/v1";
+// export const BASE = "http://localhost:8000/api/v1";
 
 export const checkAuthTokens = () => {
   const idToken = localStorage.getItem("id_token");

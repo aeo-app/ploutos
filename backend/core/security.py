@@ -119,14 +119,13 @@ def _stub_decode(token: str) -> dict:
         raise HTTPException(status_code=401, detail="Cannot decode JWT payload")
 
 
-def get_real_user_id(
+def get_signed_in_person_id(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     x_user_id:     Optional[str] = Header(None, alias="X-User-ID"),
 ) -> str:
     """
-    The person who is actually signed in — never the customer an admin is viewing.
-    Use this for anything an admin must NOT do on a customer's behalf
-    (connecting accounts, publishing, payments) and for the admin check itself.
+    The Cognito `sub` of the person who signed in, exactly as in their token. For a team member this is the member's own
+    id; most code wants get_real_user_id (the ACCOUNT they work in) instead.
 
     FastAPI dependency — extracts user_id from:
       1. Bearer token in Authorization header (Cognito access token, verified)
@@ -170,6 +169,25 @@ def get_real_user_id(
         ),
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+def get_real_user_id(person: str = Depends(get_signed_in_person_id)) -> str:
+    """
+    The ACCOUNT the signed-in person works in — never the customer an admin is viewing.
+    Use this for anything an admin must NOT do on a customer's behalf
+    (connecting accounts, publishing, payments) and for the admin check itself.
+
+    A customer is their own account. A team member (an employee the owner invited) works inside the owner's account, so
+    this is the owner's id: the owner's domains, data, plan and paywall all apply to them without any other change.
+    """
+    from core.team import parent_of
+    return parent_of(person) or person
+
+
+def require_account_owner(person: str = Depends(get_signed_in_person_id), account: str = Depends(get_real_user_id)) -> str:
+    """For what only the account owner may do (billing, the team, the company profile). Team members get 403."""
+    if person != account:
+        raise HTTPException(status_code=403, detail="Only the account owner can do this.")
+    return person
 
 
 def get_owner_id(
@@ -293,7 +311,7 @@ def _groups_from_authorization(authorization: Optional[str]) -> list[str]:
 
 
 def require_admin(
-    user_id: str = Depends(get_real_user_id),
+    user_id: str = Depends(get_signed_in_person_id),         # the person, never the owner a team member works for
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> str:
     if "Admins" in _groups_from_authorization(authorization):

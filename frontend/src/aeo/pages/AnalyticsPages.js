@@ -153,6 +153,7 @@ function SocialCard({ soc, onManage }) {
               <div className="dv-col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>{c.name}</span>
                 {c.key === 'connected' && <span className="dv-st b" style={{ color: '#067647' }}>{c.account}</span>}
+                {c.key === 'connected' && c.profileUrl && <a href={c.profileUrl} target="_blank" rel="noopener noreferrer" className="dv-st" data-testid={`profile-link-${c.id}`} title="Open this page to check it is the right one" style={{ color: '#4338ca', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>View page ↗</a>}
                 {c.key === 'connect' && (c.foundUrl
                   ? <span className="dv-st b" style={{ color: '#4338ca' }} title={c.foundUrl}>Found on your website</span>
                   : <span className="dv-st" style={{ color: '#5f5e78' }}>Not connected</span>)}

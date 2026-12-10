@@ -746,6 +746,53 @@ def update_workspace(owner_id: str, number: int, *, name: Optional[str] = None, 
     return _workspace_view(owner_id, number, item)
 
 
+# ── Team members (employees under an owner) ─────────────────────────────────
+# See core/team.py. Owner partition: SK = "TEAM#<member id>" {email, name, status, created_at}.
+# Global index: PK = "TEAM_INDEX", SK = <member id>, parent_id = <owner id>.
+_TEAM_PREFIX = "TEAM#"
+_TEAM_INDEX_PK = "TEAM_INDEX"
+
+
+def _team_view(item: dict) -> dict:
+    return {"id": item.get("member_id", ""), "email": item.get("email", ""), "name": item.get("name", ""),
+            "status": item.get("status", "invited"), "created_at": item.get("created_at", "")}
+
+
+def add_team_member(owner_id: str, member_id: str, email: str, name: str) -> dict:
+    table = _get_table()
+    item = {"PK": _pk(owner_id), "SK": f"{_TEAM_PREFIX}{member_id}", "member_id": member_id, "parent_id": owner_id,
+            "email": email, "name": name, "status": "invited", "created_at": _now_iso()}
+    table.put_item(Item=_to_dynamo(item))
+    table.put_item(Item={"PK": _TEAM_INDEX_PK, "SK": member_id, "parent_id": owner_id, "email": email})
+    return _team_view(item)
+
+
+def list_team_members(owner_id: str) -> list[dict]:
+    table = _get_table()
+    resp = table.query(KeyConditionExpression=Key("PK").eq(_pk(owner_id)) & Key("SK").begins_with(_TEAM_PREFIX))
+    items = [_team_view(_from_dynamo(i)) for i in resp.get("Items", [])]
+    return sorted(items, key=lambda m: m["created_at"])
+
+
+def get_team_member(owner_id: str, member_id: str) -> Optional[dict]:
+    resp = _get_table().get_item(Key={"PK": _pk(owner_id), "SK": f"{_TEAM_PREFIX}{member_id}"})
+    item = resp.get("Item")
+    return _team_view(_from_dynamo(item)) if item else None
+
+
+def remove_team_member(owner_id: str, member_id: str) -> None:
+    table = _get_table()
+    table.delete_item(Key={"PK": _pk(owner_id), "SK": f"{_TEAM_PREFIX}{member_id}"})
+    table.delete_item(Key={"PK": _TEAM_INDEX_PK, "SK": member_id})
+
+
+def get_team_parent(member_id: str) -> str:
+    """The owner id of a team member, '' for anyone who is not one."""
+    resp = _get_table().get_item(Key={"PK": _TEAM_INDEX_PK, "SK": member_id})
+    item = resp.get("Item")
+    return str(item.get("parent_id", "")) if item else ""
+
+
 # ── Canva integration (connection + saved posters) ──────────────────────────
 # Same single-table design again:
 #   - Canva OAuth connection (one per user): SK = "CANVA_CONNECTION"

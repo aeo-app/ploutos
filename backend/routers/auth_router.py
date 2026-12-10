@@ -135,14 +135,8 @@ async def signup(req: SignUpRequest):
     except Exception as e:
         logger.error(f"[auth] failed to register user in admin registry: {e}", exc_info=True)
 
-    # Welcome mail to the customer + "new customer" mail to the admins. Sent from a background thread; a mail problem
-    # never affects the signup.
-    try:
-        from services.email_service import notify_signup
-        notify_signup(user_id=result["user_sub"], email=req.email, full_name=req.full_name,
-                      company_name=req.company_name, domain=req.domain, country=req.country or "")
-    except Exception as e:
-        logger.error(f"[auth] could not queue signup e-mails: {e}", exc_info=True)
+    # The welcome mail (and the "new customer" mail to the admins) is NOT sent here: it goes out from POST /verify,
+    # once the customer has confirmed their email with the OTP.
 
     if req.email.strip().lower() in ADMIN_EMAILS:
         try:
@@ -174,11 +168,24 @@ async def verify(req: VerifyEmailRequest):
     - Once verified, the user can sign in via **POST /login**
     """
     try:
-        return VerifyEmailResponse(**confirm_sign_up(req.email, req.code))
+        result = confirm_sign_up(req.email, req.code)
     except CognitoError as e:
         raise _err(e)
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+    # The OTP is correct: only now does the customer get the welcome mail (and the admins the new-customer mail).
+    # Background thread; a mail problem never affects the verification.
+    try:
+        from services.cognito_service import get_user_attributes_admin
+        from services.email_service import notify_signup
+        a = get_user_attributes_admin(req.email)
+        notify_signup(user_id=a.get("sub", ""), email=req.email, full_name=a.get("name", ""),
+                      company_name=a.get("custom:company_name", ""), domain=a.get("custom:domain", ""),
+                      country=a.get("custom:country", ""))
+    except Exception as e:
+        logger.error(f"[auth] could not queue signup e-mails: {e}", exc_info=True)
+    return VerifyEmailResponse(**result)
 
 
 # ── POST /resend-code ──────────────────────────────────────────────────────────
@@ -419,6 +426,11 @@ async def get_profile(request: Request):
         except Exception as e:
             logger.warning(f"[auth] could not read cognito:groups from access token (non-fatal): {e}")
 
+    from core.team import parent_of
+    parent = parent_of(sub) if sub else None
+    if parent:      # a team member: the account's profile is the owner's, never theirs to complete or admin
+        return ProfileResponse(company_name=company_name, domain=domain, country=country,
+                               has_profile=True, is_admin=False, is_employee=True, parent_id=parent)
     return ProfileResponse(company_name=company_name, domain=domain, country=country,
                            has_profile=bool(domain and country), is_admin=admin_flag)
 
@@ -450,6 +462,9 @@ async def set_profile(req: SetProfileRequest, request: Request):
     if not user_id:
         raise HTTPException(status_code=401, detail="Could not resolve user identity from token")
 
+    from core.team import parent_of
+    if parent_of(user_id):
+        raise HTTPException(status_code=403, detail="Only the account owner can change the company profile.")
     try:
         check_and_lock_domain(user_id, req.domain, req.company_name)
     except DomainMismatchError as e:

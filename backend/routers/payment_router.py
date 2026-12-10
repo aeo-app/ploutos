@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from core.security import get_real_user_id as get_current_user_id  # never "act as" a customer here
+from core.security import require_account_owner
 from db import (
     cancel_auto_renew,
     get_payment_intent,
@@ -264,6 +265,7 @@ async def create_intent(
     request: Request,
     req: CreatePaymentIntentRequest,
     user_id: str = Depends(get_current_user_id),
+    _owner: str = Depends(require_account_owner),
     authorization: str = Header(..., alias="Authorization"),
     access_token: str | None = Header(default=None, alias="X-Access-Token"),
 ):
@@ -482,6 +484,7 @@ async def create_pass_intent(
     authorization: str | None = Header(default=None, alias="Authorization"),
     access_token: str | None = Header(default=None, alias="X-Access-Token"),
     user_id: str = Depends(get_current_user_id),
+    _owner: str = Depends(require_account_owner),
 ):
     currency = _pass_currency(request, req.country, authorization, access_token)
     st = starter_pass.public_state(user_id)
@@ -509,7 +512,7 @@ async def create_pass_intent(
 
 
 @router.post("/api/v1/payment/cancel-auto-renew", summary="Cancel automatic renewal — current access is unaffected")
-async def cancel_auto_renew_endpoint(user_id: str = Depends(get_current_user_id)):
+async def cancel_auto_renew_endpoint(user_id: str = Depends(get_current_user_id), _owner: str = Depends(require_account_owner)):
     """The actual 'Cancel subscription' action. Does NOT touch is_paid or
     paid_until — the user keeps whatever access they've already paid for
     until it naturally expires; this just stops the scheduler from ever
@@ -519,7 +522,7 @@ async def cancel_auto_renew_endpoint(user_id: str = Depends(get_current_user_id)
 
 
 @router.post("/api/v1/payment/auto-renew", summary="Turn automatic renewal on or off — current access is unaffected")
-async def set_auto_renew_endpoint(enabled: bool = Query(...), user_id: str = Depends(get_current_user_id)):
+async def set_auto_renew_endpoint(enabled: bool = Query(...), user_id: str = Depends(get_current_user_id), _owner: str = Depends(require_account_owner)):
     """What the Billing page's "Auto-renew: On/Off" button calls. Off = the same as cancel-auto-renew. On needs the
     saved card from an earlier payment, and checks with Airwallex that it can still be charged."""
     if not enabled:

@@ -127,6 +127,15 @@ async function main() {
     description: 'Track your brand across ChatGPT, Gemini, Claude and Google AI Overviews, then ship the content and technical fixes that move you into the answer.',
   }));
 
+  // 1a. The sign-in screens (/login, /reset, /signup) are drawn by the app in the browser. Each needs a file at its address so
+  // the web host does not 404; it is the plain app shell, not the landing page, and is kept out of search results.
+  for (const route of ['/login', '/reset', '/signup']) {
+    const titles = { '/login': 'Log in', '/reset': 'Reset your password', '/signup': 'Create your account' };
+    let shell = injectIntoTemplate(template, '', { title: titles[route] + ' - AEO-APP.ai' });
+    shell = shell.replace('</head>', '  <meta name="robots" content="noindex,follow">\n  </head>');
+    writeRouteHtml(route, shell);
+  }
+
   // 1b. The top-bar tabs, each as its own page: /how-it-works, /features, /pricing, /faq
   for (const route of Object.keys(SECTION_PAGES)) {
     const pageHtml = ReactDOMServer.renderToString(

@@ -45,10 +45,35 @@ class PatchWorkspace(BaseModel):
     country: Optional[str] = Field(None, min_length=2, max_length=100)
 
 
+def _stats(partition: str) -> dict:
+    """What a domain card shows: this month's content prompts used, this week's posters made, and whether it has been set up
+    (has at least one analysis). A figure that cannot be read is left out, never guessed."""
+    from core.plan_limits import content_allowance
+    from db.dynamo import list_aeo_content, list_analyses
+    from services import poster_weeks
+    out: dict = {"setup_done": False}
+    try:
+        out["setup_done"] = bool(list_analyses(partition, limit=1).get("items"))
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[workspaces] setup state of {partition} unreadable: {e}")
+    try:
+        made = [(c.get("data") or {}) for c in list_aeo_content(partition) if c.get("kind") == "prompt_content"]
+        a = content_allowance(partition, [d.get("created_at", "") for d in made if not d.get("by_team")])
+        out.update(prompts_used=a["used"], prompts_limit=a["limit"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[workspaces] prompt usage of {partition} unreadable: {e}")
+    try:
+        p = poster_weeks.status(partition)
+        out.update(posters_made=p["posters_made"], posters_limit=p["poster_limit"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[workspaces] poster usage of {partition} unreadable: {e}")
+    return out
+
+
 def _listing(owner: str) -> dict:
-    items = list_workspaces(owner)
+    items = [{**w, "stats": _stats(w["id"])} for w in list_workspaces(owner)]
     limit = slot_limit(plan_id_of(owner))
-    return {"workspaces": items, "slots_total": limit, "slots_used": len(items), "max_slots": MAX_WORKSPACES,
+    return {"workspaces": items, "slots_total": limit, "slots_used": len(items), "max_slots": MAX_WORKSPACES, "plan": plan_id_of(owner) or "",
             "multi_domain": limit > 1 or len(items) > 1}
 
 

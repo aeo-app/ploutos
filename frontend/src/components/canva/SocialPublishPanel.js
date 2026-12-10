@@ -246,6 +246,10 @@ export function SocialPublishPanel({ api, dayDate, postNumber, posterId, default
                         ? `: ${statusList.find(p => p?.platform === platform).account_label}`
                         : ''}
                     </span>
+                    {statusList.find(p => p?.platform === platform)?.profile_url && (
+                      <a href={statusList.find(p => p?.platform === platform).profile_url} target="_blank" rel="noopener noreferrer"
+                         title="Open this page to check it is the right one" style={{ fontSize: 12, fontWeight: 600, marginLeft: 8 }}>View page ↗</a>
+                    )}
                     {api.connect && (
                       <button
                         type="button" className={s.changeAccountBtn}

@@ -11,6 +11,7 @@ class SocialPlatformStatus(BaseModel):
     platform: str  # facebook | instagram | linkedin | google_business
     connected: bool
     account_label: str = ""  # Page/org/location name, for display
+    profile_url: str = ""  # public address of the connected page/profile/channel, so the customer can open it and check
     needs_reconnect: bool = False  # set only after the platform itself confirmed the
     # token is invalid — connected stays True (there IS a stored connection)
     # but it can't actually be used until reconnected

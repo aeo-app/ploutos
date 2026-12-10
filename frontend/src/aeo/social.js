@@ -48,7 +48,7 @@ export function useSocialChannels() {
     const cs = channelState(ch, st, !!progress[ch.platform]);
     const key = cs.key === 'on' ? 'connected' : cs.key === 'off' ? 'connect' : cs.key;   // connected | connect | reconnect | progress
     const f = found[FOUND_KEY[d.id]];
-    return { ...d, ch, name: ch.name, platform: ch.platform, key, account: key === 'connected' ? (st?.account_label || 'Connected account') : '', note: cs.note || '', detail: st?.last_error || '', foundUrl: f || '', foundLabel: f ? shortLink(f) : '' };
+    return { ...d, ch, name: ch.name, platform: ch.platform, key, account: key === 'connected' ? (st?.account_label || 'Connected account') : '', note: cs.note || '', detail: st?.last_error || '', foundUrl: f || '', foundLabel: f ? shortLink(f) : '', profileUrl: key === 'connected' ? (st?.profile_url || '') : '', profileLabel: key === 'connected' && st?.profile_url ? shortLink(st.profile_url) : '' };
   });
 
   const connect = async (c) => {

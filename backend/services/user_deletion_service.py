@@ -107,6 +107,16 @@ def delete_everything(user_id: str) -> dict:
     except ClientError as e:
         raise DeletionError("database", str(e), done)
     try:
+        from db.dynamo import list_team_members, remove_team_member
+        removed = 0
+        for m in list_team_members(user_id):
+            cognito_service.delete_user_by_sub(m["id"])
+            remove_team_member(user_id, m["id"])
+            removed += 1
+        done["team_members"] = removed
+    except cognito_service.CognitoError as e:
+        raise DeletionError("cognito", str(e), done)
+    try:
         done["cognito_account"] = cognito_service.delete_user_by_sub(user_id)
     except cognito_service.CognitoError as e:
         raise DeletionError("cognito", str(e), done)

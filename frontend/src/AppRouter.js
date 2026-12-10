@@ -14,6 +14,8 @@ import { KeywordsPage }        from './pages/KeywordsPage';
 import { ContentStrategyPage } from './pages/ContentStrategyPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { BillingPage } from './pages/BillingPage';
+import { TeamPage, OwnerOnlyNotice } from './pages/TeamPage';
+import { useAccount } from './context/AccountContext';
 import { ArticleGeneratorPage } from './pages/ArticleGeneratorPage';
 
 /* ── App page router ─────────────────────────────────────── */
@@ -41,6 +43,7 @@ export const APP_PAGES = {
   blogs: BlogsAeoPage,
   history: HistoryPage,
   billing: BillingPage,
+  team: TeamPage,
   blogTopics: BlogsAeoPage,
   articleGenerator: ArticleGeneratorPage,
 };
@@ -54,7 +57,8 @@ const pageVariants = {
 
 export function AppRouter({ overrides }) {
   const { state } = useApp();
-  const Page = (overrides && overrides[state.page]) || APP_PAGES[state.page] || DashboardPage;
+  const { isEmployee } = useAccount();
+  const Page = isEmployee && state.page === 'billing' ? OwnerOnlyNotice : (overrides && overrides[state.page]) || APP_PAGES[state.page] || DashboardPage;
   return (
     <AnimatePresence mode="wait">
       <motion.div key={state.page} variants={pageVariants} initial="initial" animate="animate" exit="exit">

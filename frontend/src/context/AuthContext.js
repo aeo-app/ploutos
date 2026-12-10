@@ -12,7 +12,17 @@ const init = {
   pendingEmail: '',         // email waiting for verification
   pendingName:  '',         // name of user being verified
   pendingPassword: '',      // password of user being verified
+  invited:      false,      // arrived from a team-invitation email: shows the set-your-password instructions
 };
+
+// Each sign-in screen has its own address, so it can be linked to and bookmarked.
+const SCREEN_PATH = { login: '/login', 'login-verify': '/login', 'forgot-password': '/reset', signup: '/signup', 'signup-verify': '/signup' };
+const PATH_SCREEN = { '/login': 'login', '/reset': 'forgot-password', '/signup': 'signup' };
+const pathForScreen = (screen) => SCREEN_PATH[screen] || '/';
+function screenFromPath() {
+  if (typeof window === 'undefined') return null;
+  return PATH_SCREEN[window.location.pathname.replace(/\/+$/, '')] || null;
+}
 
 function isTokenExpired(token) {
   if (!token) return true;
@@ -60,6 +70,16 @@ function screenToOpen() {
   }
 }
 
+// The button in a team-invitation email opens /?invite=<email>: straight to choosing a password for that email.
+function readInvite() {
+  try {
+    const email = (new URLSearchParams(window.location.search).get('invite') || '').trim().toLowerCase();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+  } catch {
+    return '';
+  }
+}
+
 function getInitialAuthState() {
   if (typeof window === 'undefined') return { ...init };
 
@@ -69,9 +89,12 @@ function getInitialAuthState() {
   const usableToken = [idToken, accessToken].find(token => token && !isTokenExpired(token));
   const hasValidSession = !!usableToken && !!userId;
 
+  const invite = hasValidSession ? '' : readInvite();
+  if (invite) { try { window.history.replaceState({}, '', window.location.pathname); } catch { /* keep the address as is */ } }
   return {
     ...init,
-    authScreen: hasValidSession ? null : (screenToOpen() || 'landing'),
+    ...(invite ? { invited: true, pendingEmail: invite } : {}),
+    authScreen: hasValidSession ? null : (invite ? 'forgot-password' : (screenFromPath() || screenToOpen() || 'landing')),
     user: hasValidSession ? getStoredUser() : null,
   };
 }
@@ -90,6 +113,11 @@ function reducer(s, a) {
 
 export function AuthProvider({ children }) {
   const [auth, dispatch] = useReducer(reducer, undefined, getInitialAuthState);
+
+  // A signed-in visitor who opens /login or /reset goes to the app: show the plain address.
+  useEffect(() => {
+    if (auth.authScreen === null && screenFromPath()) { try { window.history.replaceState({}, '', '/'); } catch { /* keep the address as is */ } }
+  }, []);
 
   // Removed only after the first render: React may run getInitialAuthState twice in development.
   useEffect(() => { try { sessionStorage.removeItem(OPEN_SCREEN_KEY); } catch { /* nothing to clear */ } }, []);
@@ -127,7 +155,7 @@ export function AuthProvider({ children }) {
 
   const goScreen     = useCallback(screen => {
     if (screen && screen !== screenRef.current && typeof window !== 'undefined') {
-      window.history.pushState({ authScreen: screen }, '', '/');
+      window.history.pushState({ authScreen: screen }, '', pathForScreen(screen));
     }
     screenRef.current = screen;
     dispatch({ type: 'GO_SCREEN', screen });
@@ -135,11 +163,13 @@ export function AuthProvider({ children }) {
   const setPending   = useCallback((email, name, password) => dispatch({ type: 'SET_PENDING', email, name, password }), []);
   const login        = useCallback(user => {
     persistUser(user);
+    if (screenFromPath()) { try { window.history.replaceState({}, '', '/'); } catch { /* keep the address as is */ } }
     dispatch({ type: 'AUTHENTICATED', user });
   }, [persistUser]);
   const logout       = useCallback(() => {
     clearSessionStorage();
     persistUser(null);
+    if (screenFromPath()) { try { window.history.replaceState({}, '', '/'); } catch { /* keep the address as is */ } }
     dispatch({ type: 'LOGOUT' });
   }, [clearSessionStorage, persistUser]);
 

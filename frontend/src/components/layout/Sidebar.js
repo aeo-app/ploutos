@@ -2,17 +2,19 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAeo } from '../../aeo/AeoContext';
 import { useWorkspaces } from '../../context/WorkspaceContext';
+import { useAccount } from '../../context/AccountContext';
 import { fmtDate } from '../../aeo/utils';
 import { Icon } from '../../aeo/Icon';
 import Logo from '../../assets/screens/aeo-icon.png';
 
 
-const NAV_ICON = { home: 'layout-dashboard', report: 'chart-column', aeoPrompts: 'message-square-text', aeoSeo: 'lightbulb', aeoCompetitors: 'users', da: 'gauge', mentions: 'message-circle', insights: 'activity', profile: 'building-2', aeoStrategy: 'lightbulb', aeoBlogs: 'file-text', aeoCalendar: 'calendar-days', billing: 'credit-card' };
+const NAV_ICON = { home: 'layout-dashboard', report: 'chart-column', aeoPrompts: 'message-square-text', aeoSeo: 'lightbulb', aeoCompetitors: 'users', da: 'gauge', mentions: 'message-circle', insights: 'activity', profile: 'building-2', aeoStrategy: 'lightbulb', aeoBlogs: 'file-text', aeoCalendar: 'calendar-days', billing: 'credit-card', team: 'users' };
 
 export function Sidebar({ open, onClose }) {
   const { state, setPage } = useApp();
   const { analysis, saved, lastRun } = useAeo();
   const ws = useWorkspaces();
+  const { isEmployee } = useAccount();
   const r = state.request;
   const da = state.results.domainAuthority || state.results.fullReport?.domain_authority_strategy;
 
@@ -37,9 +39,9 @@ export function Sidebar({ open, onClose }) {
       { id: 'aeoBlogs', label: 'Blog Topics' },
       { id: 'aeoCalendar', label: 'Social Media Calendar' },
     ] },
-    { section: 'Account', items: [
-      { id: 'billing', label: 'Billing & Plans' },
-    ] },
+    { section: 'Account', items: isEmployee
+      ? [{ id: 'team', label: 'Team' }]
+      : [{ id: 'billing', label: 'Billing & Plans' }, { id: 'team', label: 'Team' }] },
   ];
 
   const go = (id) => { setPage(id); onClose?.(); window.scrollTo(0, 0); };

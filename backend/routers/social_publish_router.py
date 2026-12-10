@@ -85,6 +85,7 @@ from services.social_publish import google_business_service as gbp
 from services.social_publish import linkedin_service as li
 from services.social_publish import meta_service as meta
 from services.social_publish import youtube_service as yt
+from services.social_publish.profile_url import profile_url
 from services.social_publish.publish_service import PLATFORM_LABELS, publish_to_platforms
 from services.social_publish import connection_health as health
 from services.social_publish.scheduler import execute_post, summary_fields, _apply as _apply_outcome
@@ -102,6 +103,7 @@ def platform_status(platform: str, conn: dict | None, include_error: bool = Fals
     return SocialPlatformStatus(
         platform=platform, connected=conn is not None,
         account_label=(conn or {}).get("extra", {}).get("label", ""),
+        profile_url=profile_url(platform, conn),
         needs_reconnect=bool((conn or {}).get("needs_reconnect", False)),
         state=d["state"], warning=d["warning"], expires_at=d["expires_at"],
         last_checked_at=(conn or {}).get("last_validated_at", ""),

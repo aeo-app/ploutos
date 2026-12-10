@@ -342,6 +342,33 @@ def notify_signup(*, user_id: str, email: str, full_name: str, company_name: str
     _fire(work, "signup")
 
 
+def notify_team_invite(*, email: str, name: str, inviter: str, company_name: str) -> None:
+    """A team member was added: tell them who invited them and exactly what to do to get in."""
+    async def work():
+        from urllib.parse import quote
+        first = (name or "").strip().split(" ")[0] or "there"
+        url = f"{_app_url()}/reset?invite={quote(email, safe='@')}"
+        html = _layout(
+            f"{_e(inviter)} invited you to {_BRAND}",
+            f"Hi {escape(first)}, {_e(inviter)} added you to the {_e(company_name)} account on {_BRAND}, so you can work on its domains together. "
+            f"You need to set a password before you can sign in. It takes about a minute:",
+            [("Step 1", "Press the button below. It opens the page where you set your password."),
+             ("Step 2", "Press “Send OTP”. We email a 6-digit code (OTP) to this address."),
+             ("Step 3", "Enter the OTP, choose your own password and confirm it."),
+             ("Step 4", f"Sign in with {_e(email)} and your new password."),
+             ("Your sign-in email", _e(email))],
+            button=("Set my password", url),
+            footer=(f"The button not working? Copy this link into your browser: {_e(url)}<br>"
+                    f"If you were not expecting this invitation, you can ignore this email and nothing will happen."),
+        )
+        text = (f"Hi {first},\n\n{inviter} added you to the {company_name} account on {_BRAND}. You need to set a password before you can sign in:\n\n"
+                f"1. Open this link: {url}\n2. Press \"Send OTP\" - we email a 6-digit code (OTP) to {email}.\n"
+                f"3. Enter the OTP, choose your own password and confirm it.\n4. Sign in with {email} and your new password.\n\n"
+                f"If you were not expecting this invitation, you can ignore this email.\n")
+        await send_email([email], f"{inviter} invited you to {_BRAND}: set your password", html, text)
+    _fire(work, "team-invite")
+
+
 # ── payment ──────────────────────────────────────────────────────────────────
 _KIND_LABEL = {"new": "New subscription", "renewal": "Automatic renewal", "pass": "Starter Pass (one-time)"}
 

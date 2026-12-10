@@ -189,6 +189,7 @@ def confirm_sign_up(email: str, code: str) -> dict:
             SecretHash=_secret_hash(email) or "",
         )
         logger.info(f"[cognito] confirm_sign_up OK — {email}")
+        join_group_best_effort(email, REGISTERED_GROUP_NAME)
         return {"confirmed": True, "message": "Email verified. You can now sign in."}
     except ClientError as e:
         raise _map_error(e)
@@ -326,12 +327,76 @@ def add_user_to_group(username: str, group_name: str = ADMIN_GROUP_NAME) -> None
         raise _map_error(e)
 
 
+REGISTERED_GROUP_NAME = os.getenv("COGNITO_REGISTERED_GROUP", "RegisteredUsers")   # account owners (the people who sign up and pay)
+TEAM_GROUP_NAME = os.getenv("COGNITO_TEAM_GROUP", "TeamMembers")                   # employees added by an account owner
+
+
+def join_group_best_effort(username: str, group_name: str) -> None:
+    """Put a user in a Cognito group, creating the group first if the pool does not have it yet. Never raises: the
+    groups are for organising users in Cognito, and what a person can do in the app never depends on them."""
+    try:
+        _require_config()
+        client = _get_client()
+        try:
+            client.admin_add_user_to_group(UserPoolId=POOL_ID, Username=username, GroupName=group_name)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                raise
+            try:
+                client.create_group(UserPoolId=POOL_ID, GroupName=group_name, Description=f"{group_name} (created by the app)")
+            except ClientError as ce:
+                if ce.response.get("Error", {}).get("Code") != "GroupExistsException":
+                    raise
+            client.admin_add_user_to_group(UserPoolId=POOL_ID, Username=username, GroupName=group_name)
+        logger.info(f"[cognito] {username} is in group {group_name}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[cognito] could not add {username} to group {group_name} (non-fatal): {e}")
+
+
 def remove_user_from_group(username: str, group_name: str = ADMIN_GROUP_NAME) -> None:
     _require_config()
     client = _get_client()
     try:
         client.admin_remove_user_from_group(UserPoolId=POOL_ID, Username=username, GroupName=group_name)
         logger.info(f"[cognito] removed {username} from group {group_name}")
+    except ClientError as e:
+        raise _map_error(e)
+
+
+def create_team_member(email: str, name: str, parent_id: str, company_name: str, domain: str, country: str) -> str:
+    """
+    Create the Cognito login of a team member, linked to the owner by custom:parent_id, and return their `sub`.
+    No Cognito email is sent: the member gets our own invitation, then sets their password with "Forgot password".
+    The account starts with a random password nobody sees; email_verified is set so the reset code can be delivered.
+    The company, domain and country are copied from the owner so the member never sees the complete-your-profile step.
+    """
+    import secrets
+    import string
+    _require_config()
+    client = _get_client()
+    attrs = [
+        {"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}, {"Name": "name", "Value": name},
+        {"Name": "custom:company_name", "Value": company_name or "-"}, {"Name": "custom:domain", "Value": domain or "-"},
+        {"Name": "custom:country", "Value": country or "--"},
+    ]
+    try:
+        try:
+            resp = client.admin_create_user(UserPoolId=POOL_ID, Username=email, UserAttributes=attrs + [{"Name": "custom:parent_id", "Value": parent_id}],
+                                            MessageAction="SUPPRESS")
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") != "InvalidParameterException":
+                raise
+            # The pool does not have the parent_id attribute yet (see infra/add_parent_id_attribute.py): the link is still
+            # kept in DynamoDB, which is what decides access, so the invitation goes ahead.
+            logger.warning("[cognito] custom:parent_id is not in this user pool yet; creating the member without it")
+            resp = client.admin_create_user(UserPoolId=POOL_ID, Username=email, UserAttributes=attrs, MessageAction="SUPPRESS")
+        alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
+        password = "Aa1!" + "".join(secrets.choice(alphabet) for _ in range(24))
+        client.admin_set_user_password(UserPoolId=POOL_ID, Username=email, Password=password, Permanent=True)
+        sub = next((a["Value"] for a in resp["User"]["Attributes"] if a["Name"] == "sub"), "")
+        join_group_best_effort(email, TEAM_GROUP_NAME)
+        logger.info(f"[cognito] team member created — sub={sub} parent={parent_id}")
+        return sub
     except ClientError as e:
         raise _map_error(e)
 
@@ -393,6 +458,17 @@ def get_user_country_admin(username: str, sub: str = "") -> str:
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[cognito] admin_get_user({who!r}) failed: {e}")
     return ""
+
+
+def get_user_attributes_admin(username: str) -> dict:
+    """The attributes (sub, email, name, custom:*) of a user, looked up by Cognito username (the email). {} if not readable."""
+    try:
+        _require_config()
+        resp = _get_client().admin_get_user(UserPoolId=POOL_ID, Username=username)
+        return {a["Name"]: a["Value"] for a in resp.get("UserAttributes", [])}
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[cognito] admin_get_user({username!r}) failed: {e}")
+        return {}
 
 
 def update_user_profile(access_token: str, company_name: str, domain: str, country: str) -> dict:
