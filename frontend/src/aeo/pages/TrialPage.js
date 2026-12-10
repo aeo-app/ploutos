@@ -4,7 +4,9 @@ import { usePayment } from '../../context/PaymentContext';
 import { usePassPrice } from '../../components/payment/StarterPass';
 import { openPaywall } from '../../utils/paywall';
 import { isActingAs } from '../../api/seoApi';
+import { socialPublishApi } from '../../api/socialPublishApi';
 import { useAeo } from '../AeoContext';
+import { useSocialChannels } from '../social';
 import { Icon } from '../Icon';
 import { ENGINES, copyToClipboard, hostOf, isReal, num, overallVis } from '../utils';
 import '../trial.css';
@@ -28,6 +30,14 @@ const TITLES = {
   blog: (co, t) => (t.topic || t.blog ? 'A blog written for you' : 'Pick a blog topic'),
   media: () => 'A poster and a reel for your social media',
   next: () => 'What happens next',
+};
+// What each platform takes, as on the dashboard: a reel only goes to video platforms, the poster to image ones.
+const CAN_POST = { facebook: ['poster', 'reel'], instagram: ['poster', 'reel'], linkedin: ['poster'], google_business: ['poster'], youtube: ['reel'] };
+// Connecting a social account leaves the app and comes back to it: this reopens the step the customer was on.
+const STEP_KEY = 'aeo_trial_step';
+const rememberTrialStep = (id) => { try { sessionStorage.setItem(STEP_KEY, id); } catch (_) { /* private mode: lands on the default step */ } };
+const takeTrialStep = () => {
+  try { const v = sessionStorage.getItem(STEP_KEY); sessionStorage.removeItem(STEP_KEY); return v; } catch (_) { return null; }
 };
 const engineLabel = (e) => (e === 'AI Overviews' ? 'Google AI Overviews' : e);
 const named = (x) => x != null && x !== 0;
@@ -217,9 +227,8 @@ function CheckStep({ trial, co, onRetry, busy }) {
 const searchesOf = (q) => (q.keywords || []).reduce((a, k) => a + (k.searches || 0), 0) || q.volume_estimate || 0;
 
 /** After the AI check: the customer picks the question everything else is made for. The best one to start with comes first. */
-function QuestionPick({ trial, co, onChoose, choosing }) {
+function QuestionPick({ trial, co, onChoose, choosing, sel, onSel }) {
   const list = trial.choices || [];
-  const [sel, setSel] = useState(list[0]?.text || '');
   const items = list.map((q, i) => {
     const rivals = q.competitors || [];
     const searches = searchesOf(q);
@@ -240,7 +249,7 @@ function QuestionPick({ trial, co, onChoose, choosing }) {
   return (
     <div className="tr-step">
       <p className="dv-sub" style={{ margin: 0 }}>These are the {list.length} questions we asked AI. Pick the one you most want {co} to be recommended for. We will make a content plan, a blog, a poster and a reel for it.</p>
-      <PickList name="tr-question" label="Pick a question" items={items} sel={sel} onSel={setSel} />
+      <PickList name="tr-question" label="Pick a question" items={items} sel={sel} onSel={onSel} />
       <div className="tr-act">
         <button type="button" className="dv-btn primary" disabled={!sel || choosing || isActingAs()} onClick={() => onChoose({ question: sel })} data-testid="trial-pick-question">
           {choosing ? 'Starting…' : 'Make my content plan for this question'}<Icon name="arrow-right" size={15} />
@@ -251,10 +260,10 @@ function QuestionPick({ trial, co, onChoose, choosing }) {
   );
 }
 
-function QuestionStep({ trial, co, onChoose, choosing }) {
+function QuestionStep({ trial, co, onChoose, choosing, sel, onSel }) {
   const q = trial.question;
   if (!q) {
-    if (trial.steps?.question === 'pick' && trial.choices?.length) return <QuestionPick trial={trial} co={co} onChoose={onChoose} choosing={choosing} />;
+    if (trial.steps?.question === 'pick' && trial.choices?.length) return <QuestionPick trial={trial} co={co} onChoose={onChoose} choosing={choosing} sel={sel} onSel={onSel} />;
     return <Waiting text={trial.steps?.check === 'running' ? 'AI is still being asked. Your questions show here in a minute or two.' : 'This step starts once the AI check is done.'} />;
   }
   const kws = q.keywords?.length ? q.keywords : (q.keyword ? [{ keyword: q.keyword, searches: q.volume_estimate }] : []);
@@ -328,9 +337,8 @@ function PlanStep({ trial, onRetry, busy, onGo }) {
 }
 
 /** After the plan: the customer picks which of its blog topics to have written, as on the real Blog page. */
-function TopicPick({ trial, onChoose, choosing }) {
+function TopicPick({ trial, onChoose, choosing, sel, onSel }) {
   const topics = trial.plan?.blog_topics || [];
-  const [sel, setSel] = useState(topics[0]?.title || '');
   const items = topics.map(t => ({
     key: t.title,
     body: <><span className="tr-pick-m tr-pick-type">{cap(t.type)}</span><span className="tr-pick-t">{t.title}</span></>,
@@ -338,7 +346,7 @@ function TopicPick({ trial, onChoose, choosing }) {
   return (
     <div className="tr-step">
       <p className="dv-sub" style={{ margin: 0 }}>Your content plan suggests {topics.length === 1 ? 'this blog topic' : `these ${topics.length} blog topics`} for “{trial.question?.text}”. Pick one and we will write it for you.</p>
-      <PickList name="tr-topic" label="Pick a blog topic" items={items} sel={sel} onSel={setSel} />
+      <PickList name="tr-topic" label="Pick a blog topic" items={items} sel={sel} onSel={onSel} />
       <div className="tr-act">
         <button type="button" className="dv-btn primary" disabled={!sel || choosing || isActingAs()} onClick={() => onChoose({ topic: sel })} data-testid="trial-pick-topic">
           <Icon name="file-text" size={15} />{choosing ? 'Starting…' : 'Write this blog'}
@@ -349,12 +357,12 @@ function TopicPick({ trial, onChoose, choosing }) {
   );
 }
 
-function BlogStep({ trial, onRetry, busy, onGo, onChoose, choosing }) {
+function BlogStep({ trial, onRetry, busy, onGo, onChoose, choosing, sel, onSel }) {
   const { toast } = useApp();
   const b = trial.blog;
   if (!b) {
     const s = trial.steps?.blog;
-    if (s === 'pick' && trial.plan?.blog_topics?.length) return <TopicPick trial={trial} onChoose={onChoose} choosing={choosing} />;
+    if (s === 'pick' && trial.plan?.blog_topics?.length) return <TopicPick trial={trial} onChoose={onChoose} choosing={choosing} sel={sel} onSel={onSel} />;
     if (!trial.question) return <PickQuestionFirst trial={trial} onGo={onGo} />;
     return <NotReady trial={trial} step="blog" onRetry={onRetry} busy={busy} after="This step starts once your content plan is ready."
       working={{ title: 'Writing your blog…', text: `“${trial.topic?.title || 'Your blog'}”, in your business’s voice. This takes about a minute.` }} />;
@@ -426,24 +434,144 @@ function MediaWait({ trial, step, label, onRetry, busy }) {
   );
 }
 
+const kindsText = (kinds) => (kinds.length > 1 ? 'poster and reel' : kinds[0]);
+
+/** Under the poster and reel: connect social accounts and post them there, as on the dashboard. Nothing goes out until the customer says yes. */
+function PostToSocial({ trial }) {
+  const { state, toast } = useApp();
+  const soc = useSocialChannels();
+  const acting = isActingAs();
+  const { poster, reel } = trial;
+  const [posted, setPosted] = useState({});
+  const [ask, setAsk] = useState(null);
+  const [posting, setPosting] = useState(null);
+  const ready = { poster: !!poster, reel: !!reel };
+  const host = hostOf(state.request.url);
+
+  // Posts made on an earlier visit show as posted, so the same post is not sent twice.
+  useEffect(() => {
+    let off = false;
+    socialPublishApi.listScheduled().then(d => {
+      if (off) return;
+      const found = {};
+      (d?.items || []).forEach(it => {
+        const kind = poster && it.image_url === poster.image_url ? 'poster'
+          : reel && (it.image_url === reel.video_url || it.video_url === reel.video_url) ? 'reel' : null;
+        if (kind) (it.results || []).forEach(r => { if (r.success) found[`${kind}:${r.platform}`] = true; });
+      });
+      setPosted(p => ({ ...found, ...p }));
+    }).catch(() => {});
+    return () => { off = true; };
+    // eslint-disable-next-line
+  }, [poster?.image_url, reel?.video_url]);
+
+  const connect = (c) => { rememberTrialStep('media'); soc.connect(c); };
+  const post = async (kind, c) => {
+    const k = `${kind}:${c.platform}`;
+    setAsk(null);
+    setPosting(k);
+    try {
+      const res = await socialPublishApi.publish({
+        ...(kind === 'reel' ? { video_url: reel.video_url, title: (reel.title || '').slice(0, 100) || undefined } : { image_url: poster.image_url }),
+        caption: (poster?.caption || reel?.title || trial.question?.text || '').slice(0, 3000),
+        platforms: [c.platform],
+        cta_url: host ? `https://${host}` : undefined,
+      });
+      const r = (res?.results || [])[0] || {};
+      if (r.success) {
+        setPosted(p => ({ ...p, [k]: true }));
+        toast({ type: 'success', message: `Your ${kind} is posted on ${c.name}.` });
+      } else if (r.needs_reconnect) {
+        toast({ type: 'info', message: `Please reconnect your ${c.name} account, then post again.` });
+      } else if (c.platform === 'facebook' || c.platform === 'instagram') {
+        toast({ type: 'error', message: r.error || `Could not post to ${c.name}. Please try again.` });
+      } else {
+        toast({ type: 'info', message: `Posting to ${c.name} is still being set up for your account. Please try again later.` });
+      }
+    } catch (e) {
+      if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not post. Please try again.' });
+    } finally {
+      setPosting(null);
+    }
+  };
+
+  return (
+    <section className="tr-share" aria-labelledby="tr-share-h" data-testid="trial-share">
+      <div className="dv-col" style={{ gap: 6 }}>
+        <h3 id="tr-share-h">Post them to your social media</h3>
+        <p className="dv-sub" style={{ margin: 0 }}>{acting
+          ? 'The customer can connect their accounts here and post this poster and reel.'
+          : 'Connect your accounts and post this poster and reel now, the way you will from your dashboard. Nothing is posted until you say yes.'}</p>
+      </div>
+      {!soc.loaded ? <div className="dv-loader" role="status" aria-label="Loading your social accounts"><div /></div> : (
+        <ul className="tr-share-list">
+          {soc.channels.map(c => {
+            const kinds = CAN_POST[c.platform] || [];
+            const status = c.key === 'connected' ? [c.account, '#067647']
+              : c.key === 'reconnect' ? ['Reconnect needed', '#b45309']
+                : c.key === 'progress' ? ['Connection in progress', '#4f46e5'] : ['Not connected', '#5f5e78'];
+            const asking = ask && ask.platform === c.platform ? ask.kind : null;
+            return (
+              <li key={c.id} className="tr-share-row" data-testid={`trial-share-${c.id}`}>
+                <div className="dv-ico lg" style={{ background: c.bg, color: c.fg }} aria-hidden="true"><Icon name={c.icon} size={18} /></div>
+                <div className="dv-col">
+                  <b>{c.name}</b>
+                  <span className="dv-st b" style={{ color: status[1] }}>{status[0]}</span>
+                  <span className="dv-tiny">Takes your {kindsText(kinds)}</span>
+                </div>
+                <div className="tr-share-act">
+                  {c.key === 'connected' ? kinds.map(kind => (posted[`${kind}:${c.platform}`]
+                    ? <span key={kind} className="tr-posted"><Icon name="check" size={14} />{cap(kind)} posted</span>
+                    : !acting && (
+                      <button key={kind} type="button" className="dv-btn sm" disabled={!ready[kind] || !!posting}
+                        title={ready[kind] ? undefined : `Your ${kind} is not ready yet`} onClick={() => setAsk({ kind, platform: c.platform })}>
+                        <Icon name={kind === 'reel' ? 'video' : 'image'} size={14} />{posting === `${kind}:${c.platform}` ? 'Posting…' : `Post ${kind}`}
+                      </button>
+                    ))) : !acting && (
+                    <button type="button" className={`dv-btn sm${c.key === 'reconnect' ? ' warn' : ' primary'}`} disabled={soc.connecting === c.id} onClick={() => connect(c)}>
+                      {soc.connecting === c.id ? 'Opening…' : c.key === 'reconnect' ? 'Reconnect' : c.key === 'progress' ? 'Try again' : 'Connect'}
+                    </button>
+                  )}
+                </div>
+                {asking && (
+                  <div className="tr-confirm" role="alertdialog" aria-label={`Post your ${asking} on ${c.name}`}>
+                    <span>Post your {asking} on {c.name} now? It goes live straight away.</span>
+                    <div className="dv-row-c" style={{ gap: 8 }}>
+                      <button type="button" className="dv-btn sm primary" onClick={() => post(asking, c)} data-testid="trial-share-yes">Yes, post it</button>
+                      <button type="button" className="dv-btn sm" onClick={() => setAsk(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function MediaStep({ trial, onStart, busy }) {
   const st = trial.steps || {};
   if (st.poster === 'needs_logo' || st.reel === 'needs_logo') return <LogoAsk onStart={onStart} busy={busy} />;
   const { poster, reel } = trial;
   const retry = () => onStart(false);
   return (
-    <div className="tr-media">
-      <figure className="tr-poster">
-        <span className="tr-eyebrow"><Icon name="image" size={14} />Poster</span>
-        {poster ? <img src={poster.image_view_url} alt={`Poster: ${poster.heading}`} /> : <MediaWait trial={trial} step="poster" label="Making your poster… about 30 seconds." onRetry={retry} busy={busy} />}
-        {poster?.caption && <figcaption>{poster.caption}</figcaption>}
-      </figure>
-      <figure className="tr-reel">
-        <span className="tr-eyebrow"><Icon name="video" size={14} />Reel</span>
-        {reel ? <video src={reel.video_view_url} poster={reel.thumb_view_url} controls playsInline preload="metadata" aria-label={`Reel: ${reel.title}`} />
-          : <MediaWait trial={trial} step="reel" label="Making your reel with a voiceover… this takes 2–3 minutes." onRetry={retry} busy={busy} />}
-        {reel?.title && <figcaption>{reel.title}</figcaption>}
-      </figure>
+    <div className="tr-step">
+      <div className="tr-media">
+        <figure className="tr-poster">
+          <span className="tr-eyebrow"><Icon name="image" size={14} />Poster</span>
+          {poster ? <img src={poster.image_view_url} alt={`Poster: ${poster.heading}`} /> : <MediaWait trial={trial} step="poster" label="Making your poster… about 30 seconds." onRetry={retry} busy={busy} />}
+          {poster?.caption && <figcaption>{poster.caption}</figcaption>}
+        </figure>
+        <figure className="tr-reel">
+          <span className="tr-eyebrow"><Icon name="video" size={14} />Reel</span>
+          {reel ? <video src={reel.video_view_url} poster={reel.thumb_view_url} controls playsInline preload="metadata" aria-label={`Reel: ${reel.title}`} />
+            : <MediaWait trial={trial} step="reel" label="Making your reel with a voiceover… this takes 2–3 minutes." onRetry={retry} busy={busy} />}
+          {reel?.title && <figcaption>{reel.title}</figcaption>}
+        </figure>
+      </div>
+      {(poster || reel) && <PostToSocial trial={trial} />}
     </div>
   );
 }
@@ -522,7 +650,7 @@ function Intro({ co, trial, onStart, busy }) {
       <div className="dv-col" style={{ flex: 1, gap: 16, maxWidth: 540 }}>
         <div className="dv-tile"><Icon name="sparkles" size={24} /></div>
         <h2>See what AEO-APP does for {co}</h2>
-        <p className="dv-lead">A free, guided trial on {domain || 'your website'}. We ask real AI tools about businesses like yours. You pick a question, and we make a content plan, a blog, a poster and a reel for it. Nothing is posted anywhere.</p>
+        <p className="dv-lead">A free, guided trial on {domain || 'your website'}. We ask real AI tools about businesses like yours. You pick a question, and we make a content plan, a blog, a poster and a reel for it. You can post them to your social media if you want to.</p>
         <div className="dv-row-c" style={{ paddingTop: 8, gap: 16, flexWrap: 'wrap' }}>
           <button type="button" className="dv-btn primary xl" disabled={busy} onClick={() => onStart(false)}><Icon name="play" size={16} />{busy ? 'Starting…' : 'Start my free trial'}</button>
           <span className="dv-tiny"><Icon name="clock" size={14} /> About 5 minutes</span>
@@ -542,6 +670,8 @@ export function TrialPage() {
   const [cur, setCur] = useState(0);
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [qSel, setQSel] = useState('');
+  const [tSel, setTSel] = useState('');
   const co = state.request.company_name || 'your business';
   const ran = !!analysis || !!lastRun || hasRun === true;
   const locked = !!quota && quota.can_run === false;
@@ -586,21 +716,23 @@ export function TrialPage() {
     // eslint-disable-next-line
   }, [running, status]);
 
-  // Coming back to a trial that waits for a pick opens the step where the pick is made.
+  // Back from connecting a social account: the step it was connected from. Otherwise a trial that waits for a pick opens where the pick is made.
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current || !trial?.steps) return;
     opened.current = true;
-    const i = STEPS.findIndex(s => s.id === { question: 'question', topic: 'blog', logo: 'media' }[trial.waiting_for]);
+    const back = takeTrialStep();
+    const i = STEPS.findIndex(s => s.id === (back || { question: 'question', topic: 'blog', logo: 'media' }[trial.waiting_for]));
     if (i > 0) setCur(i);
   }, [trial]);
 
   const go = (i) => { setCur(i); window.scrollTo(0, 0); };
-  const choose = async (pick) => {
+  const choose = async (pick, then) => {
     setChoosing(true);
     try {
       await chooseTrial(pick);
-      if (pick.question) go(STEPS.findIndex(s => s.id === 'plan'));
+      if (then != null) go(then);
+      else if (pick.question) go(STEPS.findIndex(s => s.id === 'plan'));
     } catch (e) {
       if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not save your pick. Please try again.' });
       loadTrial();
@@ -623,11 +755,20 @@ export function TrialPage() {
   // From the step that waits for a pick onwards, the pick is the main button, not "Next".
   const pickAt = STEPS.findIndex(s => s.id === { question: 'question', topic: 'blog' }[trial.waiting_for]);
   const nextMain = pickAt < 0 || cur < pickAt;
+  // Nothing picked yet means the first one: it is selected from the start, and the question list puts the best one first.
+  const qPick = qSel || trial.choices?.[0]?.text || '';
+  const tPick = tSel || trial.plan?.blog_topics?.[0]?.title || '';
+  // "Next" on a step that waits for a pick makes that pick, so the customer is never left waiting for something they skipped.
+  const next = () => {
+    if (!isActingAs() && step.id === 'question' && trial.steps?.question === 'pick' && qPick) return choose({ question: qPick });
+    if (!isActingAs() && step.id === 'blog' && trial.steps?.blog === 'pick' && tPick) return choose({ topic: tPick }, cur + 1);
+    return go(cur + 1);
+  };
   const body = {
     check: <CheckStep trial={trial} co={co} onRetry={retry} busy={busy} />,
-    question: <QuestionStep trial={trial} co={co} onChoose={choose} choosing={choosing} />,
+    question: <QuestionStep trial={trial} co={co} onChoose={choose} choosing={choosing} sel={qPick} onSel={setQSel} />,
     plan: <PlanStep trial={trial} onRetry={retry} busy={busy} onGo={go} />,
-    blog: <BlogStep trial={trial} onRetry={retry} busy={busy} onGo={go} onChoose={choose} choosing={choosing} />,
+    blog: <BlogStep trial={trial} onRetry={retry} busy={busy} onGo={go} onChoose={choose} choosing={choosing} sel={tPick} onSel={setTSel} />,
     media: <MediaStep trial={trial} onStart={start} busy={busy} />,
     next: <NextStep trial={trial} co={co} ran={ran} onRun={runFull} locked={locked} />,
   }[step.id];
@@ -667,7 +808,7 @@ export function TrialPage() {
 
       <div className="tr-nav">
         <button type="button" className="dv-btn" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="arrow-left" size={15} />Back</button>
-        {cur < STEPS.length - 1 && <button type="button" className={`dv-btn${nextMain ? ' primary' : ''}`} onClick={() => go(cur + 1)} data-testid="trial-next">Next: {STEPS[cur + 1].label}<Icon name="arrow-right" size={15} /></button>}
+        {cur < STEPS.length - 1 && <button type="button" className={`dv-btn${nextMain ? ' primary' : ''}`} disabled={choosing} onClick={next} data-testid="trial-next">Next: {STEPS[cur + 1].label}<Icon name="arrow-right" size={15} /></button>}
       </div>
     </div>
   );

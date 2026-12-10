@@ -116,6 +116,15 @@
 .tr-reel .tr-media-wait { aspect-ratio: 9 / 16; max-height: 600px; }
 .tr-media-wait .tr-failed { align-items: center; }
 
+.tr-share { display: flex; flex-direction: column; gap: 14px; padding-top: 22px; border-top: 1px solid #ececf4; }
+.tr-share-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.tr-share-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; padding: 12px 14px; border: 1px solid #ececf4; border-radius: 12px; background: #fff; }
+.tr-share-row > .dv-col { flex: 1 1 200px; gap: 2px; min-width: 0; }
+.tr-share-row b { font-size: 14px; color: #14132b; }
+.tr-share-act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tr-posted { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; background: #ecfdf3; color: #067647; font-size: 13px; font-weight: 700; }
+.tr-confirm { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; padding: 10px 12px; border-radius: 10px; background: #fafaff; border: 1px solid #dcdcf0; font-size: 13.5px; line-height: 1.5; color: #2d2c4a; }
+
 .tr-did { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tr-did li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #ececf4; border-radius: 12px; font-size: 14px; font-weight: 600; color: #1c1b3a; line-height: 1.4; }
 
@@ -143,6 +152,8 @@
   .tr-score b { font-size: 28px; }
   .tr-nav .dv-btn { flex: 1; height: 46px; }
   .tr-act .dv-btn { width: 100%; height: 46px; justify-content: center; }
+  .tr-share-act { width: 100%; }
+  .tr-share-act .dv-btn, .tr-posted { flex: 1; height: 42px; justify-content: center; }
   .tr-pick { padding: 14px; gap: 12px; }
   .tr-pick-t { font-size: 15px; }
   .dv-card.tr-strip { flex-wrap: wrap; }
