@@ -616,6 +616,18 @@ def create_customer(user_id: str, email: str) -> dict:
     return _request_with_retry("POST", "/api/v1/pa/customers/create", json=body)
 
 
+# 3D Secure on the customer's own payments. Several issuers (Indian cards above all, which must be authenticated with
+# the bank's OTP) refuse a card payment that was not 3DS-authenticated with ISO response 93 ("violation of law").
+# FORCE_3DS makes every customer-present payment go through the bank's verification, whatever the risk score says.
+# Set AIRWALLEX_FORCE_3DS=false to fall back to Airwallex's account default. Renewals (no customer present) cannot be
+# 3DS-authenticated: they rely on the consent saved by this authenticated first payment.
+FORCE_3DS = os.getenv("AIRWALLEX_FORCE_3DS", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _three_ds_options() -> dict:
+    return {"payment_method_options": {"card": {"three_ds_action": "FORCE_3DS"}}} if FORCE_3DS else {}
+
+
 def create_payment_intent(
     user_id: str, plan_id: str, currency: str | None = None,
     customer_id: str | None = None, capture_consent: bool = False, billing: str | None = None,
@@ -646,6 +658,7 @@ def create_payment_intent(
         "merchant_order_id": f"user_{user_id}_{plan_id}_{uuid.uuid4().hex[:12]}",
         "descriptor": f"{plan['name']} plan"[:126],  # Airwallex caps descriptor length
     }
+    body.update(_three_ds_options())
     if customer_id:
         body["customer_id"] = customer_id
     if capture_consent:
@@ -663,6 +676,7 @@ def create_pass_intent(user_id: str, currency: str, amount: str, customer_id: st
         "merchant_order_id": f"user_{user_id}_pass_{uuid.uuid4().hex[:12]}",
         "descriptor": "Starter Pass",
     }
+    body.update(_three_ds_options())
     if customer_id:
         body["customer_id"] = customer_id
     return _request_with_retry("POST", "/api/v1/pa/payment_intents/create", json=body)
