@@ -61,6 +61,8 @@ from services.brand_overlay import apply_brand_bar
 from services.openai_image_service import generate_image_from_prompt as generate_image_via_openai
 
 logger = logging.getLogger(__name__)
+from core.plan_limits import plan_layout
+
 router = APIRouter(prefix="/api/v1/admin/aeo", tags=["Admin AEO"])
 
 _KEY_RE = re.compile(r"^[a-z0-9]{1,16}$")
@@ -339,7 +341,7 @@ def ai_social(user_id: str, req: AiSocialRequest, admin_id: str = Depends(requir
     st = get_aeo_state(user_id)
     chosen = list(st.get("calendar_keywords") or [])        # the customer's own keywords; empty -> the top 10 from their website
     try:
-        r = generate_aeo_social(AeoSocialRequest(**b, prompt=req.prompt, keywords=chosen), usage_tracker=TokenUsageTracker(), limited=False)
+        r = generate_aeo_social(AeoSocialRequest(**b, prompt=req.prompt, keywords=chosen), usage_tracker=TokenUsageTracker(), limited=False, posters=plan_layout(user_id))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Could not generate this right now: {e}")
     if not chosen and r.keywords:                           # show the customer which keywords the calendar was built around

@@ -489,14 +489,20 @@ def _competitors(req: AeoPromptsRequest, domain: str, summary) -> list[AeoCompet
         prompts_cited=sum(1 for cells in summary.cells.values() if any(x not in (None, 0) for x in cells)),
         top_engine=yours.most_common(1)[0][0] if yours else "—",
     )
+    cap = int(getattr(req, "max_competitors", 0) or 0)          # the plan covers this many competitors (0 = no cap)
     added = {name_key(c): c for c in req.extra_competitors}
+    if cap:
+        added = dict(list(added.items())[:cap])                  # the competitors the customer added come first
     rivals = [r for i, r in enumerate(summary.rivals) if i < MAX_RIVALS or name_key(r["name"]) in added]
+    if cap:
+        mine = [r for r in rivals if name_key(r["name"]) in added]
+        rivals = (mine + [r for r in rivals if name_key(r["name"]) not in added])[:cap]
     comps = [AeoCompetitor(name=r["name"], domain=r["domain"], share_of_voice=r["share_of_voice"],
                            prompts_cited=r["questions"], top_engine=r["top_engine"], custom=name_key(r["name"]) in added)
              for r in rivals]
     named = {name_key(c.name) for c in comps}
     comps += [AeoCompetitor(name=name, custom=True) for key, name in added.items() if key not in named]
-    return [you, *comps]
+    return [you, *(comps[:cap] if cap else comps)]
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -949,8 +955,8 @@ def _with_retries(fn, want: int, label: str) -> list:
 
 
 def _core_week(req: AeoSocialRequest, week: int, keywords: list[str], usage_tracker: TokenUsageTracker | None, posters: int = 3) -> list[dict]:
-    """The core content of one week: the plan's posters and reels (Starter 3 + 0, Growth 5 + 2, Scale 7 + 2). Written ONCE and then adapted for every channel."""
-    kinds = core_kinds(posters)
+    """The core content of one week: the plan's posters and reels (Starter 3 + 2 a month, Growth 5 + 2, Scale 7 + 3). Written ONCE and then adapted for every channel."""
+    kinds = core_kinds(posters, week)
     kw = (f'KEYWORDS to target (one or two per item, naturally): {json.dumps(keywords, ensure_ascii=False)}') if keywords else ""
     month_note = f"This is month {req.cycle + 1} of an ongoing calendar. Use fresh angles, not the obvious first-month ones.\n" if req.cycle else ""
 
@@ -1044,7 +1050,6 @@ def generate_aeo_social(
     """A month of content: the plan's posters and reels per week on every channel (YouTube: the reels; none on Starter), written once and adapted per channel."""
     layout = PREVIEW_POSTERS if limited else posters       # the free preview is one poster + one reel
     cpw = cores_per_week(layout)
-    days = core_days(layout)
     keywords = clean_keywords(req.keywords) or suggest_site_keywords(
         req.company_name, req.url, req.market, req.industry, usage_tracker=usage_tracker)
     weeks = [0] if limited else list(range(WEEKS_PER_MONTH))
@@ -1065,7 +1070,7 @@ def generate_aeo_social(
     # a time is chosen by the person when they use Schedule post, and nothing is posted automatically without one.
     for lst in channels.values():
         for post in lst:
-            post.day = days[post.core % cpw] if post.core is not None else None
+            post.day = core_days(layout, post.week)[post.core % cpw] if post.core is not None else None
     return AeoSocialResponse(prompt=req.prompt, channels=channels, limited=limited, keywords=keywords, cycle=req.cycle, posters_per_week=posters if not limited else 3, reels_per_week=1 if limited else reels_for(posters),
                              generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 

@@ -24,44 +24,51 @@ Channel = Literal["fb", "ig", "li", "yt", "gbp"]
 CHANNELS: list[str] = ["fb", "ig", "li", "yt", "gbp"]
 WEEKS_PER_MONTH = 4
 # One set of CORE content per week, shared by every channel. A week holds what the customer's plan includes:
-#   Starter 3 posters (no reels) · Growth 5 posters + 2 reels · Scale 7 posters + 2 reels.
+#   Starter 3 posters + 2 reels a month · Growth 5 posters + 2 reels · Scale 7 posters + 3 reels (a week).
 # Each channel gets the same core items with only the caption, hashtags and format adjusted. YouTube is video-only, so it
 # carries the reels of the week (a Starter calendar has none, so YouTube is left out of it).
 # Key 1 is the free preview (one poster and one reel); it is never a paid plan.
+# A calendar is laid out by a LAYOUT code, which is saved with it (posters_per_week) so a saved calendar always reads back the
+# way it was made. 3, 5 and 7 are the original layouts (Starter without reels, Growth/Agency, Scale with 2 reels) and stay as
+# they were. 31 is the Starter layout (3 posters a week + 2 reels a month, in weeks 1 and 3) and 71 the Scale layout
+# (7 posters + 3 reels a week).
 POSTER_PLANS = (3, 5, 7)
-REELS_PER_WEEK = 2                    # Growth and Scale; Starter has 0 (see PLAN_REELS_PER_WEEK)
-PLAN_REELS_PER_WEEK = {3: 0, 5: 2, 7: 2}
+PLAN_LAYOUT = {"starter": 31, "growth": 5, "scale": 71, "agency": 5}
 PREVIEW_POSTERS = 1
-_POSTER_DAYS = {1: [0], 3: [0, 2, 4], 5: [0, 1, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6]}     # weekday (0 = Monday) of each poster
-_REEL_DAYS = {1: [1], 3: [], 5: [2, 5], 7: [2, 5]}
+_POSTER_DAYS = {1: [0], 3: [0, 2, 4], 31: [0, 2, 4], 5: [0, 1, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6], 71: [0, 1, 2, 3, 4, 5, 6]}     # weekday (0 = Monday) of each poster
+_REEL_DAYS = {1: [1], 3: [], 31: [5], 5: [2, 5], 7: [2, 5], 71: [1, 3, 5]}
+_REEL_WEEKS = {31: (0, 2)}            # layouts whose reels are not in every week
 
 
 def _norm_posters(posters: int | None) -> int:
     return posters if posters in _POSTER_DAYS else 3
 
 
-def week_layout(posters: int = 3) -> list[tuple[str, int]]:
-    """[(kind, weekday)] of the core items of one week, in posting order (a poster comes before a reel on the same day)."""
+def week_layout(posters: int = 3, week: int | None = None) -> list[tuple[str, int]]:
+    """[(kind, weekday)] of the core items of one week, in posting order (a poster comes before a reel on the same day).
+    `week` only matters for a layout whose reels are not in every week (Starter's 2 a month); None gives the fullest week."""
     n = _norm_posters(posters)
-    items = [("poster", d) for d in _POSTER_DAYS[n]] + [("reel", d) for d in _REEL_DAYS[n]]
+    reels = _REEL_DAYS[n] if (week is None or n not in _REEL_WEEKS or week in _REEL_WEEKS[n]) else []
+    items = [("poster", d) for d in _POSTER_DAYS[n]] + [("reel", d) for d in reels]
     return sorted(items, key=lambda x: (x[1], x[0] != "poster"))
 
 
-def core_kinds(posters: int = 3) -> list[str]:
-    return [k for k, _ in week_layout(posters)]
+def core_kinds(posters: int = 3, week: int | None = None) -> list[str]:
+    return [k for k, _ in week_layout(posters, week)]
 
 
-def core_days(posters: int = 3) -> list[int]:
-    return [d for _, d in week_layout(posters)]
+def core_days(posters: int = 3, week: int | None = None) -> list[int]:
+    return [d for _, d in week_layout(posters, week)]
 
 
 def cores_per_week(posters: int = 3) -> int:
+    """Slots per week (the fullest week): a core id is week * cores_per_week + its place in the week, the same on every channel."""
     return len(week_layout(posters))
 
 
 CORE_KINDS = core_kinds(3)
 CORES_PER_WEEK = len(CORE_KINDS)
-POSTS_PER_CHANNEL = WEEKS_PER_MONTH * cores_per_week(7)      # the most any channel holds in one month (36)
+POSTS_PER_CHANNEL = WEEKS_PER_MONTH * cores_per_week(71)      # the most any channel holds in one month (40)
 
 
 def channel_cores(channel: str, limited: bool = False, posters: int = 3) -> list[tuple[int, int, str]]:
@@ -70,8 +77,8 @@ def channel_cores(channel: str, limited: bool = False, posters: int = 3) -> list
     YouTube is video-only, so it carries that reel."""
     if limited:
         posters = PREVIEW_POSTERS
-    kinds = core_kinds(posters)
-    out = [(w * len(kinds) + j, w, k) for w in range(WEEKS_PER_MONTH) for j, k in enumerate(kinds)]
+    cpw = cores_per_week(posters)
+    out = [(w * cpw + j, w, k) for w in range(WEEKS_PER_MONTH) for j, k in enumerate(core_kinds(posters, w))]
     if channel == "yt":
         out = [c for c in out if c[2] == "reel"]
     if limited:
@@ -83,7 +90,7 @@ WEEKLY_PLAN: dict[str, list[str]] = {c: [k for _, w, k in channel_cores(c) if w 
 
 
 def reels_for(posters: int | None) -> int:
-    """Reels per week in a calendar built for this many posters per week."""
+    """Reels in a full week of a calendar built for this layout."""
     return len(_REEL_DAYS[_norm_posters(posters)])
 
 
@@ -97,6 +104,7 @@ def month_slots(channel: str, limited: bool = False, posters: int = 3) -> list[t
 class AeoPromptsRequest(AnalyseRequest):
     extra_prompts: list[str] = Field(default_factory=list, max_length=20,
                                      description="User-added prompts to track alongside the generated Top list.")
+    max_competitors: int = Field(default=0, ge=0, le=25, description="Set by the server from the plan (Starter 2, Growth 3, Scale 5); 0 = no cap.")
     extra_competitors: list[str] = Field(default_factory=list, max_length=10,
                                          description="User-added competitor names to include in share-of-voice.")
 
@@ -280,7 +288,8 @@ class AeoBlogDraftResponse(BaseModel):
 
 class BlogAllowance(BaseModel):
     plan: Literal["starter", "growth", "scale", "agency"]
-    limit: int                       # prompts a month that can get blogs
+    limit: int                       # blogs the plan includes per period
+    period: Literal["week", "month"] = "month"
     used: int
     left: int
     resets_on: str = ""
