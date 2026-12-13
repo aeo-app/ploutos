@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Icon } from './Icon';
+import { restartGuide } from './Guide';
+import { isActingAs } from '../api/seoApi';
 
 const STEPS = [
   { icon: 'message-square-text', title: 'We check what AI says about you',
@@ -27,6 +29,7 @@ export function HowItWorksModal({ onClose }) {
   const { state } = useApp();
   const closeRef = useRef(null);
   const company = state.request.company_name;
+  const canTour = !state.isAdmin && !isActingAs();    // the guide is off for admins and "act as"
   useEffect(() => {
     closeRef.current?.focus();
     const k = (e) => { if (e.key === 'Escape') onClose(); };
@@ -67,7 +70,10 @@ export function HowItWorksModal({ onClose }) {
         </div>
         <div className="dv-how-foot">
           <a href="/blog/aeo-app-beginners-guide-free-audit-first-ai-citation" target="_blank" rel="noreferrer">Read the beginner’s guide ↗</a>
-          <button type="button" className="dv-btn primary" onClick={onClose}>Got it</button>
+          <div className="dv-row-c" style={{ gap: 8 }}>
+            {canTour && <button type="button" className="dv-btn" onClick={() => { onClose(); restartGuide(); }} data-testid="restart-guide">Show me around</button>}
+            <button type="button" className="dv-btn primary" onClick={onClose}>Got it</button>
+          </div>
         </div>
       </div>
     </div>

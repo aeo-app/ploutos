@@ -11,6 +11,7 @@ import { Icon } from '../../aeo/Icon';
 import { historyApi } from '../../api/historyApi';
 import { isActingAs } from '../../api/seoApi';
 import { useAeo } from '../../aeo/AeoContext';
+import { Guide } from '../../aeo/Guide';
 import { useAuth } from '../../context/AuthContext';
 import { consumeRememberedPage, peekAdminConnect, consumeConnectAttempt, markConnectInProgress, clearConnectInProgress } from '../../utils/oauthReturn';
 import '../../aeo/aeo.css';
@@ -290,6 +291,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
 
   return (
     <div className={`ae-app ae-shell${firstVisit ? ' solo' : ''}`}>
+      <Guide />
       {!firstVisit && <Sidebar open={open} onClose={() => setOpen(false)} />}
       <div className="ae-main">
         <TopBar onMenu={firstVisit ? null : () => setOpen(v => !v)} onEnterAdminView={onEnterAdminView} />
