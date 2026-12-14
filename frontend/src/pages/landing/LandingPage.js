@@ -15,7 +15,6 @@ import Blog from './components/Blog.jsx';
 import Contact from './components/Contact.jsx';
 import Footer from './components/Footer.jsx';
 import WhoWeHelp from './components/WhoWeHelp.jsx';
-import HowItWorksPage from './components/HowItWorksPage.jsx';
 import { JsonLd } from '../../components/JsonLd';
 import { organizationSchema } from './schema';
 import { LANDING_NAV_EVENT, markLandingMounted } from './scrollUtils';
@@ -49,7 +48,7 @@ export const HOME_TITLE = 'Track Your AI Search Visibility & Improve It';
 
 // The top-bar tabs, each served at its own address. `route` is passed by the build-time pre-render; in the browser it is the address.
 export const SECTION_PAGES = {
-  '/how-it-works': { title: 'How It Works: Track, Create, Auto-Publish', description: 'See how AEO-APP.ai works, step by step, with real screens from the app: we check what AI says about you, create your content, publish it and track the results.' },
+  '/how-it-works': { title: 'How It Works: Track, Create, Auto-Publish', description: 'See how AEO-APP.ai audits your AI search visibility, builds your content, and publishes it for you.' },
   '/who-we-help': { title: 'Who we help - Who Can Benefit from AI Search Visibility?', description: 'AEO App helps startups, small businesses and agencies get recommended by ChatGPT, Gemini and Google’s AI, with content created and auto-published for them.' },
   '/features': { title: 'AI Visibility Monitoring Features', description: 'Everything in AEO-APP.ai: AI visibility tracking, competitor analysis, keyword intelligence, content, and publishing.' },
   '/pricing': { title: 'Pricing - Pricing Plans & Features', description: 'Simple plans for tracking and improving your AI search visibility, from a free audit to a full content engine.' },
@@ -140,7 +139,7 @@ export function LandingPage({ initialPlans, initialPosts, route } = {}) {
       <div className="page landingPage">
         <JsonLd data={organizationSchema} />
         <Nav onSignIn={handleSignIn} onGetStarted={handleGetStarted} active={section} />
-        {section === '/how-it-works' && <HowItWorksPage onGetStarted={handleGetStarted} />}
+        {section === '/how-it-works' && (<><HowItWorks /><Studio /><Autopilot /></>)}
         {section === '/features' && (<><Features /><Demo onGetStarted={handleGetStarted} /></>)}
         {section === '/pricing' && <Pricing onStartTrial={handleStartTrial} initialPlans={initialPlans} />}
         {section === '/faq' && <Faq />}
