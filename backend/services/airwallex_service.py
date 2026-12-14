@@ -621,6 +621,7 @@ def _three_ds_options() -> dict:
 def create_payment_intent(
     user_id: str, plan_id: str, currency: str | None = None,
     customer_id: str | None = None, capture_consent: bool = False, billing: str | None = None,
+    customer_present: bool = True,
 ) -> dict:
     """
     Creates a PaymentIntent for the fixed, server-decided price of `plan_id`
@@ -636,6 +637,10 @@ def create_payment_intent(
     happens client-side, in the Drop-in Element's own configuration,
     keyed off this same customer_id.
 
+    `customer_present=False` is for the auto-renewal job: the shopper is not there, so 3DS is not forced (FORCE_3DS would
+    ask for an OTP nobody can enter and the renewal would fail). The first, customer-present payment is the one that is
+    3DS-authenticated and saves the consent.
+
     Raises KeyError if plan_id isn't in PLANS — the router turns this into a
     400, not a 500 (it's a client input error, not a server failure).
     """
@@ -648,7 +653,8 @@ def create_payment_intent(
         "merchant_order_id": f"user_{user_id}_{plan_id}_{uuid.uuid4().hex[:12]}",
         "descriptor": f"{plan['name']} plan"[:126],  # Airwallex caps descriptor length
     }
-    body.update(_three_ds_options())
+    if customer_present:      # an auto-renewal has nobody to enter an OTP: it is charged with the saved consent and gets no 3DS option
+        body.update(_three_ds_options())
     if customer_id:
         body["customer_id"] = customer_id
     if capture_consent:

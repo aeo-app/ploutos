@@ -211,7 +211,7 @@ def process_due_renewals() -> int:
             # create an intent for the plan's price, then confirm it
             # against the saved, verified consent — this is the step that
             # actually charges the card with no shopper present.
-            intent = create_payment_intent(user_id, plan_id, currency=currency, customer_id=customer_id, billing=billing)
+            intent = create_payment_intent(user_id, plan_id, currency=currency, customer_id=customer_id, billing=billing, customer_present=False)
             # Recorded BEFORE the charge is confirmed, so a webhook that arrives while we are still waiting for
             # Airwallex's reply can already find this payment (it used to be ignored as "unknown").
             record_sk = save_payment_intent(
