@@ -5,4 +5,4 @@
 // Airwallex's "Access denied, authentication failed" error client-side,
 // since a PaymentIntent's client_secret is only valid in the same
 // environment (demo/sandbox vs prod) it was created in.
-export const AIRWALLEX_ENV = "demo";
+export const AIRWALLEX_ENV = "prod";

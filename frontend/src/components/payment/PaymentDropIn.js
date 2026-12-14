@@ -16,7 +16,16 @@ import { AIRWALLEX_ENV } from '../../api/config';
 export const cardSaveOptions = (saveCard, customerId) => (saveCard
   // Airwallex only saves the card when the Drop-in is told WHICH customer it belongs to (customer_id): without it
   // autoSaveCardForFuturePayments does nothing, no consent is created and the plan can never renew.
-  ? { autoSaveCardForFuturePayments: true, ...(customerId ? { customer_id: customerId } : {}), payment_consent: { next_triggered_by: 'merchant', merchant_trigger_reason: 'scheduled' } }
+  ? {
+      autoSaveCardForFuturePayments: true,
+      ...(customerId ? { customer_id: customerId } : {}),
+      payment_consent: {
+        next_triggered_by: 'merchant',
+        merchant_trigger_reason: 'scheduled',
+        three_ds_action: 'SKIP_3DS',
+        skip_3ds: true,
+      },
+    }
   : { autoSaveCardForFuturePayments: false });
 
 /**

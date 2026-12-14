@@ -649,7 +649,12 @@ def create_payment_intent(
     if customer_id:
         body["customer_id"] = customer_id
     if capture_consent:
-        body["payment_consent"] = {"next_triggered_by": "merchant", "merchant_trigger_reason": "scheduled"}
+        body["payment_consent"] = {
+            "next_triggered_by": "merchant",
+            "merchant_trigger_reason": "scheduled",
+            "three_ds_action": "SKIP_3DS",
+            "skip_3ds": True,
+        }
     return _request_with_retry("POST", "/api/v1/pa/payment_intents/create", json=body)
 
 
@@ -678,6 +683,8 @@ def confirm_renewal_with_consent(intent_id: str, customer_id: str, payment_conse
         "customer_id": customer_id,
         "payment_consent_id": payment_consent_id,
         "triggered_by": "merchant",
+        "three_ds_action": "SKIP_3DS",
+        "skip_3ds": True,
     }
     return _request_with_retry("POST", f"/api/v1/pa/payment_intents/{intent_id}/confirm", json=body)
 
