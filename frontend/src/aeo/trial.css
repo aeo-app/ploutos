@@ -29,6 +29,8 @@
 .tr-step { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .tr-step h3, .tr-working h3, .tr-failed h3 { margin: 0; font-size: 18px; font-weight: 800; color: #14132b; }
 .tr-working, .tr-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 560px; padding: 6px 0; }
+.tr-wait { margin: 0; display: flex; align-items: center; gap: 10px; align-self: stretch; padding: 12px 16px; border: 1px solid #f5d48a; border-radius: 12px; background: #fff8e6; color: #7a4a00; font-size: 15px; font-weight: 700; line-height: 1.45; }
+.tr-wait svg { flex: none; color: #b45309; }
 
 .tr-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .tr-box { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 18px; border: 1px solid #ececf4; border-radius: 14px; background: #fff; }
@@ -54,15 +56,6 @@
 .tr-line .bar i { display: block; height: 100%; border-radius: 99px; background: #a5a8e6; }
 .tr-line b { min-width: 40px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 
-.tr-nudge { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 18px 20px; border: 1px solid #dcdcf0; border-radius: 14px; background: #fafaff; }
-.tr-nudge p { margin: 0; font-size: 14.5px; line-height: 1.6; color: #2d2c4a; text-wrap: pretty; }
-.tr-qmeter { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.tr-qgrid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
-.tr-qgrid i, .tr-qmeter figcaption i { display: block; aspect-ratio: 1; border-radius: 6px; border: 1.5px dashed #c9c9ea; background: #fff; }
-.tr-qgrid i.on, .tr-qmeter figcaption i.on { border: 1.5px solid #4f46e5; background: #4f46e5; }
-.tr-qmeter figcaption { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: #6b6a85; }
-.tr-qmeter figcaption span { display: inline-flex; align-items: center; gap: 6px; }
-.tr-qmeter figcaption i { width: 12px; border-radius: 3px; }
 
 .tr-q { margin: 0; padding: 16px 20px; border-left: 4px solid #4f46e5; border-radius: 0 12px 12px 0; background: #f7f7ff; font-size: 19px; font-weight: 700; line-height: 1.4; color: #14132b; text-wrap: pretty; }
 .tr-pills { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -139,7 +132,7 @@
   .tr-stepbtn { flex: 0 0 auto; }
   .tr-stepbtn .l { display: none; }
   .tr-stepbtn.on .l { display: inline; }
-  .tr-grid2, .tr-did, .tr-nudge { grid-template-columns: 1fr; }
+  .tr-grid2, .tr-did { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
   .tr-top { flex-direction: column-reverse; align-items: stretch; }

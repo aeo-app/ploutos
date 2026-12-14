@@ -54,12 +54,13 @@ function stepStatus(trial, id) {
   return 'waiting';
 }
 
-function Working({ title, text, children }) {
+function Working({ title, text, wait, children }) {
   return (
     <div className="tr-working" role="status" aria-live="polite">
       <div className="dv-tile pulse"><Icon name="sparkles" size={22} /></div>
       <h3>{title}</h3>
       {text && <p className="dv-lead">{text}</p>}
+      {wait && <p className="tr-wait"><Icon name="clock" size={18} /><span>{wait}</span></p>}
       <div className="dv-loader" style={{ width: '100%' }}><div /></div>
       {children}
     </div>
@@ -128,36 +129,6 @@ function PickList({ name, label, items, sel, onSel }) {
   );
 }
 
-/** The trial asks only a few questions; the Starter Pass and every plan ask PLAN_QUESTIONS. Hidden for anyone who already has that. */
-function PlanNudge({ co, asked, tools }) {
-  const { setPage } = useApp();
-  const { pass, isPaid } = usePayment();
-  if (isPaid || pass?.bought) return null;
-  const more = Math.max(0, PLAN_QUESTIONS - asked);
-  return (
-    <div className="tr-nudge" data-testid="trial-plan-nudge">
-      <div className="dv-col" style={{ gap: 10, minWidth: 0 }}>
-        <span className="tr-eyebrow">This was a quick sample</span>
-        <b className="tr-box-t">AI was asked {asked} questions. A plan asks {PLAN_QUESTIONS}.</b>
-        <p>Your customers ask AI many different questions. With the Starter Pass or a plan, {tools} AI tools answer {PLAN_QUESTIONS} of them about {co}, so you see every question you are missing and who AI picks instead.</p>
-        <div className="dv-row-c" style={{ gap: 10, flexWrap: 'wrap' }}>
-          {pass?.eligible && <button type="button" className="dv-btn primary" onClick={() => openPaywall({ reason: 'pass' })}>Get the Starter Pass</button>}
-          <button type="button" className={`dv-btn${pass?.eligible ? '' : ' primary'}`} onClick={() => { setPage('billing'); window.scrollTo(0, 0); }}>See plans</button>
-        </div>
-      </div>
-      <figure className="tr-qmeter" aria-label={`${asked} of ${PLAN_QUESTIONS} questions checked in this trial, ${more} more with a plan`}>
-        <div className="tr-qgrid" aria-hidden="true">
-          {Array.from({ length: PLAN_QUESTIONS }, (_, i) => <i key={i} className={i < asked ? 'on' : ''} />)}
-        </div>
-        <figcaption>
-          <span><i className="on" />{asked} in this trial</span>
-          <span><i />{more} more with a plan</span>
-        </figcaption>
-      </figure>
-    </div>
-  );
-}
-
 function CheckStep({ trial, co, onRetry, busy }) {
   const c = trial.check;
   if (!c) {
@@ -166,7 +137,8 @@ function CheckStep({ trial, co, onRetry, busy }) {
       <NotReady trial={trial} step="check" onRetry={onRetry} busy={busy} after="The AI check has not started yet."
         working={{
           title: 'Asking AI about your business…',
-          text: `We are asking ChatGPT, Claude, Gemini and Google AI Overviews ${TRIAL_QUESTIONS} questions your customers ask, and reading every answer. This takes 1–2 minutes.`,
+          text: `We are asking ChatGPT, Claude, Gemini and Google AI Overviews ${TRIAL_QUESTIONS} questions your customers ask, and reading every answer.`,
+          wait: 'Please wait 1–2 minutes while we check. Your results will show up here on their own.',
           children: p.total > 0 ? <span className="dv-tiny">{p.done} of {p.total} answers read</span> : null,
         }} />
     );
@@ -215,8 +187,7 @@ function CheckStep({ trial, co, onRetry, busy }) {
           {rivals.length > 0 && <span className="dv-tiny">How many of the {real.length} questions AI named them in</span>}
         </div>
       </div>
-      <PlanNudge co={co} asked={real.length || TRIAL_QUESTIONS} tools={perEngine.length || ENGINES.length} />
-      <details className="tr-more">
+      <details className="tr-more" open>
         <summary>The {real.length} questions we asked</summary>
         <ul>{real.map(p => <li key={p.text}>{p.text}</li>)}</ul>
       </details>
@@ -226,8 +197,8 @@ function CheckStep({ trial, co, onRetry, busy }) {
 
 const searchesOf = (q) => (q.keywords || []).reduce((a, k) => a + (k.searches || 0), 0) || q.volume_estimate || 0;
 
-/** After the AI check: the customer picks the question everything else is made for. The best one to start with comes first. */
-function QuestionPick({ trial, co, onChoose, choosing, sel, onSel }) {
+/** After the AI check: the customer picks the question everything else is made for. The best one to start with comes first. "Next" makes the pick. */
+function QuestionPick({ trial, co, sel, onSel }) {
   const list = trial.choices || [];
   const items = list.map((q, i) => {
     const rivals = q.competitors || [];
@@ -250,20 +221,15 @@ function QuestionPick({ trial, co, onChoose, choosing, sel, onSel }) {
     <div className="tr-step">
       <p className="dv-sub" style={{ margin: 0 }}>These are the {list.length} questions we asked AI. Pick the one you most want {co} to be recommended for. We will make a content plan, a blog, a poster and a reel for it.</p>
       <PickList name="tr-question" label="Pick a question" items={items} sel={sel} onSel={onSel} />
-      <div className="tr-act">
-        <button type="button" className="dv-btn primary" disabled={!sel || choosing || isActingAs()} onClick={() => onChoose({ question: sel })} data-testid="trial-pick-question">
-          {choosing ? 'Starting…' : 'Make my content plan for this question'}<Icon name="arrow-right" size={15} />
-        </button>
-        <span className="dv-tiny">You pick one question in the trial. A plan makes content for many more.</span>
-      </div>
+      <span className="dv-tiny">You pick one question in the trial. A plan makes content for many more.</span>
     </div>
   );
 }
 
-function QuestionStep({ trial, co, onChoose, choosing, sel, onSel }) {
+function QuestionStep({ trial, co, sel, onSel }) {
   const q = trial.question;
   if (!q) {
-    if (trial.steps?.question === 'pick' && trial.choices?.length) return <QuestionPick trial={trial} co={co} onChoose={onChoose} choosing={choosing} sel={sel} onSel={onSel} />;
+    if (trial.steps?.question === 'pick' && trial.choices?.length) return <QuestionPick trial={trial} co={co} sel={sel} onSel={onSel} />;
     return <Waiting text={trial.steps?.check === 'running' ? 'AI is still being asked. Your questions show here in a minute or two.' : 'This step starts once the AI check is done.'} />;
   }
   const kws = q.keywords?.length ? q.keywords : (q.keyword ? [{ keyword: q.keyword, searches: q.volume_estimate }] : []);
@@ -753,8 +719,11 @@ export function TrialPage() {
   const step = STEPS[cur];
   const retry = () => start(false);
   // From the step that waits for a pick onwards, the pick is the main button, not "Next".
+  // The question step has no pick button of its own: there "Next" makes the pick, so it stays the main button.
   const pickAt = STEPS.findIndex(s => s.id === { question: 'question', topic: 'blog' }[trial.waiting_for]);
-  const nextMain = pickAt < 0 || cur < pickAt;
+  const nextMain = pickAt < 0 || cur < pickAt || (cur === pickAt && step.id === 'question');
+  // While the step on screen is still being made, the next one has nothing to show yet.
+  const making = ['check', 'plan', 'blog'].includes(step.id) && trial.steps?.[step.id] === 'running';
   // Nothing picked yet means the first one: it is selected from the start, and the question list puts the best one first.
   const qPick = qSel || trial.choices?.[0]?.text || '';
   const tPick = tSel || trial.plan?.blog_topics?.[0]?.title || '';
@@ -766,7 +735,7 @@ export function TrialPage() {
   };
   const body = {
     check: <CheckStep trial={trial} co={co} onRetry={retry} busy={busy} />,
-    question: <QuestionStep trial={trial} co={co} onChoose={choose} choosing={choosing} sel={qPick} onSel={setQSel} />,
+    question: <QuestionStep trial={trial} co={co} sel={qPick} onSel={setQSel} />,
     plan: <PlanStep trial={trial} onRetry={retry} busy={busy} onGo={go} />,
     blog: <BlogStep trial={trial} onRetry={retry} busy={busy} onGo={go} onChoose={choose} choosing={choosing} sel={tPick} onSel={setTSel} />,
     media: <MediaStep trial={trial} onStart={start} busy={busy} />,
@@ -808,7 +777,7 @@ export function TrialPage() {
 
       <div className="tr-nav">
         <button type="button" className="dv-btn" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="arrow-left" size={15} />Back</button>
-        {cur < STEPS.length - 1 && <button type="button" className={`dv-btn${nextMain ? ' primary' : ''}`} disabled={choosing} onClick={next} data-testid="trial-next">Next: {STEPS[cur + 1].label}<Icon name="arrow-right" size={15} /></button>}
+        {cur < STEPS.length - 1 && !making && <button type="button" className={`dv-btn${nextMain ? ' primary' : ''}`} disabled={choosing} onClick={next} data-testid="trial-next">{choosing ? 'Starting…' : `Next: ${STEPS[cur + 1].label}`}<Icon name="arrow-right" size={15} /></button>}
       </div>
     </div>
   );
