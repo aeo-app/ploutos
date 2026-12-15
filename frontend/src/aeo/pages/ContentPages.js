@@ -466,11 +466,14 @@ function CalendarBlock({ t }) {
   groups.forEach(g => { const f = g.items[0].post; g.title = (g.reel && f.title ? f.title : String(f.text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s/)[0]).slice(0, 90); });
   const todayOffset = dayDiff(today, start);
   const hasMedia = (p) => (p.reel ? !!p.st.vid : !!p.st.img);
+  // A "waiting for reconnect" note is only true while that platform really is disconnected. Once it shows connected again the
+  // note is stale (the saved post is unchanged and goes out on its own), so it is not shown.
+  const waitingRecon = (p) => !!p.st.needs_reconnect && !p.st.published && !(conn[p.c.platform]?.connected && !conn[p.c.platform]?.needs_reconnect);
   const statusOf = (g) => {
     const n = g.items.length, pub = g.items.filter(p => p.st.published);
     if (pub.length === n) return { k: 'published', label: 'Published', color: '#047857', bg: '#ecfdf5', bd: '#34d399' };
     if (pub.length) return { k: 'partial', label: `Published on ${pub.length} of ${n}`, color: '#047857', bg: '#f0fdf4', bd: '#86efac' };
-    if (g.items.some(p => p.st.needs_reconnect && !p.st.published)) return { k: 'waiting', label: 'Waiting for reconnect', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
+    if (g.items.some(waitingRecon)) return { k: 'waiting', label: 'Waiting for reconnect', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
     const sc = g.items.filter(p => p.st.sched_at && p.st.sched_id);
     if (sc.length) return { k: 'scheduled', label: sc.length === n ? 'Scheduled' : `Scheduled on ${sc.length} of ${n}`, color: '#1d4ed8', bg: '#eff6ff', bd: '#93c5fd' };
     if (g.items.some(hasMedia)) return { k: 'ready', label: 'Ready to schedule', color: '#6d28d9', bg: '#f5f3ff', bd: '#c4b5fd' };
@@ -812,9 +815,9 @@ function CalendarBlock({ t }) {
             {monthNav}
           </div>
         </div>
-        {groups.some(g => g.items.some(p => p.st.needs_reconnect && !p.st.published)) && (
+        {groups.some(g => g.items.some(waitingRecon)) && (
           <div className="ae-note" role="status" style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: 8, padding: '8px 12px' }}>
-            {groups.flatMap(g => g.items).find(p => p.st.needs_reconnect && !p.st.published)?.st.conn_warning || 'A connection needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.'}
+            {groups.flatMap(g => g.items).find(waitingRecon)?.st.conn_warning || 'A connection needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.'}
           </div>
         )}
         <ol className="ae-howto" data-testid="schedule-note" aria-label="How it works">
