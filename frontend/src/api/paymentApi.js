@@ -1,6 +1,6 @@
 import { ApiError } from "./authApi"; // shared ApiError class
 import { BASE, checkAuthTokens } from "./seoApi";
-import { getBrowserCountry } from "../utils/geo";
+import { getCurrency, currencyParams, currencyQuery } from "../utils/currency";
 
 function getPaymentAuthHeaders() {
   checkAuthTokens();
@@ -70,15 +70,19 @@ async function post(path, body) {
 }
 
 export const paymentApi = {
-  getPlans: () => get(`/payment/plans?country=${encodeURIComponent(getBrowserCountry())}`),
-  /** @param {string} planId - "starter" | "growth" | "scale"; @param {string} [billing] - "monthly" | "yearly" */
-  createIntent: async (planId, billing = "monthly") => {
+  getPlans: (currency) => get(`/payment/plans?${currencyQuery(currency)}`),
+  /** @param {string} planId - "starter" | "growth" | "scale"; @param {string} [billing] - "monthly" | "yearly"; @param {string} [currency] - the currency shown on the plan card */
+  createIntent: async (planId, billing = "monthly", currency = getCurrency()) => {
     const want = billing === "yearly" ? "yearly" : "monthly";
-    const data = await post("/payment/create-intent", { plan_id: planId, billing: want, country: getBrowserCountry() });
+    const data = await post("/payment/create-intent", { plan_id: planId, billing: want, ...currencyParams(currency) });
     // Never open a checkout for a different billing period than the one chosen (e.g. a backend that does not know
     // yearly billing yet would quietly return the monthly price).
     if (want === "yearly" && data?.billing !== "yearly") {
       throw new Error("Yearly billing is not available on the server yet, so this checkout was not started. Please try again shortly or choose Monthly.");
+    }
+    // Same for the currency: never charge in another one than the price card showed.
+    if (data?.currency && data.currency !== currency) {
+      throw new Error(`Paying in ${currency} is not available right now, so this checkout was not started. Please try again shortly or choose ${data.currency}.`);
     }
     return data;
   },
@@ -88,9 +92,9 @@ export const paymentApi = {
   getHistory: () => get("/payment/history"),
   /** Full details of one payment — credited or not, with the bank's error when it failed. */
   getPaymentDetail: (paymentIntentId) => get(`/payment/history/${encodeURIComponent(paymentIntentId)}`),
-  /** The one-time Starter Pass for free accounts. The server picks INR (India) or SGD from the country. */
-  createPassIntent: () => post("/payment/pass/create-intent", { country: getBrowserCountry() }),
-  /** The pass price for this account's country: { currency, amount, eligible, ... } */
-  getPass: () => get(`/payment/pass?country=${encodeURIComponent(getBrowserCountry())}`),
+  /** The one-time Starter Pass for free accounts. It is sold in INR and SGD only: the server uses SGD when USD is picked. */
+  createPassIntent: () => post("/payment/pass/create-intent", currencyParams()),
+  /** The pass price in the picked currency: { currency, amount, eligible, ... } */
+  getPass: () => get(`/payment/pass?${currencyQuery()}`),
   /** @param {boolean} enabled */
 };

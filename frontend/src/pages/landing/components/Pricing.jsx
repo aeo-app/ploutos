@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { BASE } from '../../../api/seoApi';
-import { getBrowserCountry } from '../../../utils/geo';
+import { CURRENCIES, getCurrency, setCurrency, currencyQuery } from '../../../utils/currency';
 import { priceView, YEARLY_DISCOUNT_PERCENT } from '../../../utils/billing';
 import { JsonLd } from '../../../components/JsonLd';
 import { buildSoftwareApplicationSchema } from '../schema';
@@ -67,38 +67,37 @@ const FALLBACK_PLANS = [
   },
 ];
 
-// Offline/error rendering follows the same rule as the server: India -> INR, Singapore -> SGD, otherwise USD.
 const FALLBACK_AMOUNTS = { SGD: ['50', '150', '250', '500'], USD: ['39', '119', '195', '389'], INR: ['4000', '9999', '16499', '32999'] };
 const FALLBACK_EXTRA_BRAND = { SGD: '120', USD: '95', INR: '7999' };
-const localizedFallback = (country) => {
-  const currency = country === 'IN' ? 'INR' : country === 'SG' ? 'SGD' : 'USD';
-  return FALLBACK_PLANS.map((p, i) => ({ ...p, currency, amount: FALLBACK_AMOUNTS[currency][i], extra_brand_price: p.per_brand ? FALLBACK_EXTRA_BRAND[currency] : null }));
-};
+const localizedFallback = (currency) => FALLBACK_PLANS.map((p, i) => ({
+  ...p, currency, amount: FALLBACK_AMOUNTS[currency][i], extra_brand_price: p.per_brand ? FALLBACK_EXTRA_BRAND[currency] : null,
+}));
 
-// The plans are fetched once per visit and kept, so opening the Pricing tab again shows them at once.
-let plansCache = null;
-let plansRequest = null;
+// Per currency, the plans are fetched once per visit and kept, so opening the Pricing tab again shows them at once.
+const plansCache = {};
+const plansRequest = {};
 
 /** Starts loading the plans early (the landing page calls this on open), so they are usually ready before Pricing is opened. */
-export function preloadPlans() {
-  if (plansCache) return Promise.resolve(plansCache);
-  if (!plansRequest) {
-    const country = getBrowserCountry();
-    plansRequest = fetch(`${BASE}/payment/plans?country=${encodeURIComponent(country)}`)
+export function preloadPlans(currency = getCurrency()) {
+  if (plansCache[currency]) return Promise.resolve(plansCache[currency]);
+  if (!plansRequest[currency]) {
+    plansRequest[currency] = fetch(`${BASE}/payment/plans?${currencyQuery(currency)}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`status ${res.status}`))))
-      .then((data) => data.plans || localizedFallback(country))
+      .then((data) => data.plans || localizedFallback(currency))
       .catch((err) => {
         console.error('[Pricing] Could not load plans from', `${BASE}/payment/plans`, '—', err.message);
-        return localizedFallback(country);
+        return localizedFallback(currency);
       })
-      .then((list) => { plansCache = list; return list; });
+      .then((list) => { plansCache[currency] = list; return list; });
   }
-  return plansRequest;
+  return plansRequest[currency];
 }
 
 export default function Pricing({ onStartTrial, initialPlans }) {
-  const [plans, setPlans] = useState(initialPlans || plansCache);
+  const [plans, setPlans] = useState(initialPlans || plansCache[getCurrency()]);
   const [billing, setBilling] = useState('monthly');
+  const [pending, setPending] = useState('');     // the currency whose prices are still loading
+  const shownCurrency = pending || plans?.[0]?.currency;
 
   useEffect(() => {
     if (plans) return undefined;
@@ -107,6 +106,14 @@ export default function Pricing({ onStartTrial, initialPlans }) {
     return () => { live = false; };
     // eslint-disable-next-line
   }, []);
+
+  const changeCurrency = async (code) => {
+    if (pending || code === shownCurrency) return;
+    setCurrency(code);
+    setPending(code);
+    setPlans(await preloadPlans(code));
+    setPending('');
+  };
 
   return (
     <section id="pricing" className="sec tint bordered">
@@ -120,16 +127,23 @@ export default function Pricing({ onStartTrial, initialPlans }) {
         {!plans && <p className="price-loading">Loading plans…</p>}
 
         {plans && plans.length > 0 && (
-          <div className="price-cycle" role="tablist" aria-label="Billing period">
-            <button type="button" role="tab" aria-selected={billing === 'monthly'} className={billing === 'monthly' ? 'on' : ''} onClick={() => setBilling('monthly')}>Monthly</button>
-            <button type="button" role="tab" aria-selected={billing === 'yearly'} className={billing === 'yearly' ? 'on' : ''} onClick={() => setBilling('yearly')}>
-              Yearly <span className="price-save">Save {YEARLY_DISCOUNT_PERCENT}%</span>
-            </button>
+          <div className="price-options">
+            <div className="price-cycle" role="tablist" aria-label="Billing period">
+              <button type="button" role="tab" aria-selected={billing === 'monthly'} className={billing === 'monthly' ? 'on' : ''} onClick={() => setBilling('monthly')}>Monthly</button>
+              <button type="button" role="tab" aria-selected={billing === 'yearly'} className={billing === 'yearly' ? 'on' : ''} onClick={() => setBilling('yearly')}>
+                Yearly <span className="price-save">Save {YEARLY_DISCOUNT_PERCENT}%</span>
+              </button>
+            </div>
+            <div className="price-cycle price-currency" role="group" aria-label="Currency">
+              {CURRENCIES.map((code) => (
+                <button key={code} type="button" aria-pressed={shownCurrency === code} disabled={!!pending} className={shownCurrency === code ? 'on' : ''} onClick={() => changeCurrency(code)}>{code}</button>
+              ))}
+            </div>
           </div>
         )}
 
         {plans && plans.length > 0 && (
-          <div className="price-grid">
+          <div className={'price-grid' + (pending ? ' is-switching' : '')} aria-busy={!!pending}>
             {plans.map((plan) => {
               const v = priceView(plan, billing);
               const symbol = v.symbol;

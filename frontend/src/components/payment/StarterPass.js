@@ -3,10 +3,11 @@ import { usePayment } from '../../context/PaymentContext';
 import { useAuth } from '../../context/AuthContext';
 import { paymentApi } from '../../api/paymentApi';
 import { withTokenExpiry } from '../../api/authApi';
+import { useCurrency } from '../../utils/currency';
+import { symbolFor } from '../../utils/billing';
 import { PaymentDropIn } from './PaymentDropIn';
 import { PaymentReceipt, PaymentFailure, PaymentPending, waitForPaymentOutcome } from './PaymentResult';
 
-const SYMBOL = { INR: '₹', SGD: 'S$' };
 const WHAT = [
   'The full audit, nothing locked',
   'Select up to 5 prompts',
@@ -14,20 +15,21 @@ const WHAT = [
   '1 blog',
   '1 poster and 1 reel for your social media calendar',
 ];
-/** The pass price for this person's country ("₹700" or "S$10"). Null until known. */
+/** The pass price in the picked currency ("₹700" or "SGD 10"). Null until known. */
 export function usePassPrice() {
   const { pass } = usePayment();
   const [info, setInfo] = useState(null);
+  const currency = useCurrency();
   const want = !!pass?.eligible;
   useEffect(() => {
     if (!want) return undefined;
     let live = true;
     paymentApi.getPass().then(d => { if (live && d?.currency) setInfo(d); }).catch(() => {});
     return () => { live = false; };
-  }, [want]);
+  }, [want, currency]);
   if (!info) return null;
   const n = Number(info.amount);
-  return { currency: info.currency, label: `${SYMBOL[info.currency] || ''}${n.toLocaleString(info.currency === 'INR' ? 'en-IN' : 'en-US', { maximumFractionDigits: 0 })}` };
+  return { currency: info.currency, label: `${symbolFor(info.currency)}${n.toLocaleString(info.currency === 'INR' ? 'en-IN' : 'en-US', { maximumFractionDigits: 0 })}` };
 }
 
 const NAMES = { page: ['content strategy page', 'content strategy pages'], blog: ['blog', 'blogs'], poster: ['poster', 'posters'], reel: ['reel', 'reels'] };
@@ -43,10 +45,14 @@ export function StarterPassOffer({ onDone, compact = false }) {
   const { pass, refresh } = usePayment();
   const { goScreen, logout } = useAuth();
   const price = usePassPrice();
+  const currency = useCurrency();
   const [stage, setStage] = useState('idle');   // idle | loading | ready | confirming | success
   const [intent, setIntent] = useState(null);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);   // { payment } once the payment has settled
+
+  // A payment form that is already open is in the old currency.
+  useEffect(() => { setStage(st => (st === 'ready' ? 'idle' : st)); setIntent(null); }, [currency]);
 
   if (!pass?.eligible && stage === 'idle') return null;
 

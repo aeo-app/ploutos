@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import s from './PlanCards.module.css';
 import { priceView, YEARLY_DISCOUNT_PERCENT } from '../../utils/billing';
+import { CURRENCIES } from '../../utils/currency';
 
 const CHECK = (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -18,9 +19,10 @@ const CHECK = (
  * a selected-plan indicator (mid-checkout), a current-plan badge
  * (already subscribed), and a disabled button (checkout in progress).
  */
-export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan', defaultBilling = 'monthly' }) {
+export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan', defaultBilling = 'monthly', currencySwitch }) {
   const [billing, setBilling] = useState(defaultBilling === 'yearly' ? 'yearly' : 'monthly');
   if (!plans || plans.length === 0) return null;
+  const switching = !!currencySwitch?.switching;
 
   return (
     <div className="aeo-pricing">
@@ -34,8 +36,17 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
             Yearly <span className="aeo-pricing__save">Save {YEARLY_DISCOUNT_PERCENT}%</span>
           </button>
         </div>
+        {currencySwitch && (
+          <div className="aeo-pricing__cycle" role="group" aria-label="Currency">
+            {CURRENCIES.map(code => (
+              <button key={code} type="button" aria-pressed={currencySwitch.currency === code} disabled={disabled || switching}
+                className={'aeo-pricing__cycle-btn aeo-pricing__cur-btn' + (currencySwitch.currency === code ? ' is-on' : '')} onClick={() => currencySwitch.change(code)}>{code}</button>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="aeo-pricing__grid">
+      {currencySwitch?.error && <div className="aeo-pricing__cur-error" role="alert">{currencySwitch.error}</div>}
+      <div className={'aeo-pricing__grid' + (switching ? ' is-switching' : '')} aria-busy={switching}>
         {plans.map(plan => {
           const v = priceView(plan, billing);
           const symbol = v.symbol;
@@ -87,9 +98,9 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
 
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled || switching}
                 className={'aeo-pricing__cta' + (plan.highlight ? ' aeo-pricing__cta--primary' : '')}
-                onClick={() => onSelect?.(plan.plan_id, billing)}
+                onClick={() => onSelect?.(plan.plan_id, billing, plan.currency)}
               >
                 {isCurrent ? 'Current plan' : ctaLabel}
               </button>
@@ -171,11 +182,14 @@ const CARD_STYLES = `
 .aeo-pricing__math-row span:last-child { white-space: nowrap; flex-shrink: 0; }
 .aeo-pricing__math-row.is-off { color: #0a6b47; font-weight: 600; }
 .aeo-pricing__math-row.is-pay { color: var(--aeo-ink); font-weight: 700; font-size: 14px; border-top: 1px solid #dfe0ec; margin-top: 5px; padding-top: 8px; }
-.aeo-pricing__cycle-row { display: flex; justify-content: center; margin: 0 0 26px; }
+.aeo-pricing__cycle-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; margin: 0 0 26px; }
 .aeo-pricing__cycle { display: inline-flex; gap: 2px; background: #efeff6; border-radius: 999px; padding: 4px; }
 .aeo-pricing__cycle-btn { border: none; background: transparent; padding: 9px 20px; border-radius: 999px; cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--aeo-ink-soft); display: inline-flex; align-items: center; gap: 8px; }
 .aeo-pricing__cycle-btn.is-on { background: #fff; color: var(--aeo-ink); box-shadow: 0 1px 3px rgba(18,19,43,0.12); }
 .aeo-pricing__cycle-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+.aeo-pricing__cur-btn { padding: 9px 15px; white-space: nowrap; }
+.aeo-pricing__cur-error { text-align: center; color: #b91c1c; font-size: 13px; margin: -12px 0 20px; }
+.aeo-pricing__grid.is-switching { opacity: 0.45; transition: opacity 0.15s ease; }
 .aeo-pricing__save { font-size: 11px; font-weight: 700; color: #0e7a4f; background: #def7ec; padding: 2px 8px; border-radius: 999px; }
 .aeo-pricing__current { display: inline-block; font-size: 12px; font-weight: 700; color: var(--aeo-accent); margin-bottom: 12px; }
 

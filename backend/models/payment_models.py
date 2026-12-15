@@ -51,6 +51,8 @@ class CreatePaymentIntentRequest(BaseModel):
     # The visitor's country as the browser sees it. Only used to choose the
     # currency (SGD / INR / USD); the amount itself is still decided server-side.
     country: Optional[str] = Field(default=None, max_length=100)
+    # The currency picked with the selector on the pricing screen (INR / SGD / USD). Wins over the country.
+    currency: Optional[str] = Field(default=None, max_length=3)
     # "monthly" (default) or "yearly" (20% off, billed once a year). Price and access length are decided server-side.
     billing: Optional[str] = Field(default="monthly", max_length=10)
 

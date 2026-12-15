@@ -6,6 +6,7 @@ import { paymentApi } from '../api/paymentApi';
 import { withTokenExpiry } from '../api/authApi';
 import { AIRWALLEX_ENV } from '../api/config';
 import { PlanCards, PricingSectionHeader, PricingFooter } from '../components/payment/PlanCards';
+import { useCurrencySwitch } from '../components/payment/useCurrencySwitch';
 import { cardSaveOptions } from '../components/payment/PaymentDropIn';
 import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import s from './CheckoutPage.module.css';
@@ -33,6 +34,7 @@ export function CheckoutPage() {
   const [catalogError, setCatalogError] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [selectedBilling, setSelectedBilling] = useState('monthly');
+  const [selectedCurrency, setSelectedCurrency] = useState(undefined);
   const [intent, setIntent] = useState(null);        // { payment_intent_id, client_secret, plan_id, plan_name, amount, currency, description }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -42,6 +44,7 @@ export function CheckoutPage() {
   const elementRef = useRef(null);
 
   const authCtx = { goScreen, logout };
+  const currencySwitch = useCurrencySwitch(catalog, setCatalog, authCtx);
 
   // Load the plan catalog once on mount — the dashboard pricing cards
   // always reflect real, current prices from the backend, never hardcoded.
@@ -52,12 +55,12 @@ export function CheckoutPage() {
     // eslint-disable-next-line
   }, []);
 
-  const startCheckout = useCallback(async (planId, billing = "monthly") => {
+  const startCheckout = useCallback(async (planId, billing = "monthly", currency) => {
     setLoading(true);
     setError(null);
     setStage('loading');
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing, currency), authCtx);
       setIntent(data);
       setStage('ready');
     } catch (e) {
@@ -71,10 +74,11 @@ export function CheckoutPage() {
     // eslint-disable-next-line
   }, []);
 
-  const selectPlan = (planId, billing = 'monthly') => {
+  const selectPlan = (planId, billing = 'monthly', currency) => {
     setSelectedPlanId(planId);
     setSelectedBilling(billing);
-    startCheckout(planId, billing);
+    setSelectedCurrency(currency);
+    startCheckout(planId, billing, currency);
   };
 
   const backToPlans = () => {
@@ -149,7 +153,7 @@ export function CheckoutPage() {
   const retry = () => {
     elementRef.current?.destroy?.();
     elementRef.current = null;
-    startCheckout(selectedPlanId, selectedBilling);
+    startCheckout(selectedPlanId, selectedBilling, selectedCurrency);
   };
 
   return (
@@ -183,6 +187,7 @@ export function CheckoutPage() {
                   selectedPlanId={selectedPlanId}
                   onSelect={selectPlan}
                   ctaLabel="Start now"
+                  currencySwitch={currencySwitch}
                 />
                 <PricingFooter />
               </>

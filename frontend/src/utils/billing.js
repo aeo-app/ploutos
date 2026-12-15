@@ -2,7 +2,7 @@
 // The server decides every amount; this only chooses which of the two it already sent to show.
 import { formatPlanAmount } from './geo';
 
-export const CURRENCY_SYMBOLS = { USD: '$', SGD: 'S$', INR: '\u20B9', EUR: '\u20AC', GBP: '\u00A3' };
+export const CURRENCY_SYMBOLS = { USD: '$', SGD: 'SGD\u00A0', INR: '\u20B9', EUR: '\u20AC', GBP: '\u00A3' };
 export const YEARLY_DISCOUNT_PERCENT = 20;
 
 export const symbolFor = (currency) => CURRENCY_SYMBOLS[currency] || `${currency} `;
@@ -37,7 +37,8 @@ export function priceView(plan, billing) {
     math: `${symbol}${monthly} \u00D7 12 = ${symbol}${was}, less ${y.discount_percent}% = ${symbol}${total}`,
     // The three lines of the yearly breakdown box: list price for 12 months, the 20% taken off, and what is paid each year.
     rows: [
-      { label: `${symbol}${monthly} \u00D7 12 months`, value: `${symbol}${was}`, kind: '' },
+      // "SGD 250 x 12 months" does not fit on one line; the total beside it names the currency
+      { label: `${plan.currency === 'SGD' ? '' : symbol}${monthly} \u00D7 12 months`, value: `${symbol}${was}`, kind: '' },
       { label: `${y.discount_percent}% yearly discount`, value: `\u2212${symbol}${formatPlanAmount(parseFloat(y.full_price) - parseFloat(y.amount), plan.currency)}`, kind: 'off' },
       { label: 'You pay each year', value: `${symbol}${total}`, kind: 'pay' },
     ],
