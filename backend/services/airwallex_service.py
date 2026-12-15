@@ -221,9 +221,7 @@ PLANS: dict[str, dict] = {
             "3 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
             "2 reels a month · Instagram & YouTube",
             "2 blogs a month",
-            "Monthly AI visibility & site audit",
             "Competitor analysis (2 competitors)",
-            "30-day social media calendar",
         ],
     },
     "growth": {
@@ -243,8 +241,6 @@ PLANS: dict[str, dict] = {
             "Weekly audit with automatic site fixes",
             "Competitor analysis (3 competitors)",
             "5 backlinks a month",
-            "Monthly content gap plan",
-            "30-day social media calendar",
         ],
     },
     "scale": {
@@ -265,9 +261,6 @@ PLANS: dict[str, dict] = {
             "Competitor analysis (5 competitors)",
             "8 backlinks a month",
             "10 forum submissions a month",
-            "Monthly strategy report",
-            "30-day social media calendar",
-            "Priority support",
         ],
     },
     "agency": {
@@ -282,14 +275,11 @@ PLANS: dict[str, dict] = {
         "highlight": False,
         "airwallex_product_id": os.getenv("AIRWALLEX_PRODUCT_ID_AGENCY", ""),
         "features": [
-            "Multiple domains, one account",
+            "4 domains, one account",
             "Per brand: 5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile",
             "Per brand: 2 reels and 2 blogs a week",
             "Per brand: weekly audit with automatic site fixes",
             "Per brand: 5 backlinks and 10 forum submissions a month",
-            "Per brand: 30-day social media calendar",
-            "White-label client reports",
-            "Client workspaces and team seats",
         ],
     },
 }
@@ -616,9 +606,22 @@ def create_customer(user_id: str, email: str) -> dict:
     return _request_with_retry("POST", "/api/v1/pa/customers/create", json=body)
 
 
+# 3D Secure on the customer's own payments. Several issuers (Indian cards above all, which must be authenticated with
+# the bank's OTP) refuse a card payment that was not 3DS-authenticated with ISO response 93 ("violation of law").
+# FORCE_3DS makes every customer-present payment go through the bank's verification, whatever the risk score says.
+# Set AIRWALLEX_FORCE_3DS=false to fall back to Airwallex's account default. Renewals (no customer present) cannot be
+# 3DS-authenticated: they rely on the consent saved by this authenticated first payment.
+FORCE_3DS = os.getenv("AIRWALLEX_FORCE_3DS", "false").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _three_ds_options() -> dict:
+    return {"payment_method_options": {"card": {"three_ds_action": "FORCE_3DS"}}} if FORCE_3DS else {}
+
+
 def create_payment_intent(
     user_id: str, plan_id: str, currency: str | None = None,
     customer_id: str | None = None, capture_consent: bool = False, billing: str | None = None,
+    customer_present: bool = True,
 ) -> dict:
     """
     Creates a PaymentIntent for the fixed, server-decided price of `plan_id`
@@ -634,6 +637,8 @@ def create_payment_intent(
     happens client-side, in the Drop-in Element's own configuration,
     keyed off this same customer_id.
 
+    `customer_present=False` is for the auto-renewal job: nobody is there to enter an OTP, so 3DS is not forced.
+
     Raises KeyError if plan_id isn't in PLANS — the router turns this into a
     400, not a 500 (it's a client input error, not a server failure).
     """
@@ -648,6 +653,8 @@ def create_payment_intent(
     }
     if customer_id:
         body["customer_id"] = customer_id
+    if customer_present:      # an auto-renewal has nobody to enter an OTP: it is charged with the saved consent and gets no 3DS option
+        body.update(_three_ds_options())
     if capture_consent:
         body["payment_consent"] = {
             "next_triggered_by": "merchant",
@@ -670,6 +677,7 @@ def create_pass_intent(user_id: str, currency: str, amount: str, customer_id: st
     }
     if customer_id:
         body["customer_id"] = customer_id
+    body.update(_three_ds_options())
     return _request_with_retry("POST", "/api/v1/pa/payment_intents/create", json=body)
 
 

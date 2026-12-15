@@ -16,16 +16,7 @@ import { AIRWALLEX_ENV } from '../../api/config';
 export const cardSaveOptions = (saveCard, customerId) => (saveCard
   // Airwallex only saves the card when the Drop-in is told WHICH customer it belongs to (customer_id): without it
   // autoSaveCardForFuturePayments does nothing, no consent is created and the plan can never renew.
-  ? {
-      autoSaveCardForFuturePayments: true,
-      ...(customerId ? { customer_id: customerId } : {}),
-      payment_consent: {
-        next_triggered_by: 'merchant',
-        merchant_trigger_reason: 'scheduled',
-        three_ds_action: 'SKIP_3DS',
-        skip_3ds: true,
-      },
-    }
+  ? { autoSaveCardForFuturePayments: true, ...(customerId ? { customer_id: customerId } : {}), payment_consent: { next_triggered_by: 'merchant', merchant_trigger_reason: 'scheduled', three_ds_action: 'SKIP_3DS', skip_3ds: true } }
   : { autoSaveCardForFuturePayments: false });
 
 /**
@@ -57,7 +48,13 @@ export function PaymentDropIn({ intent, onSuccess, onError, onCancel, saveCard =
         element.mount(containerRef.current);
 
         element.on('success', () => onSuccess?.());
-        element.on('error', (evt) => onError?.(evt?.detail?.error?.message || 'Payment failed.'));
+        element.on('error', (evt) => {
+          const msg = evt?.detail?.error?.message || 'Payment failed.';
+          // Issuer response 93 ("violation of law"): the bank wants its own verification (3D Secure / OTP) for this card.
+          onError?.(/violation of law|\b93\b/i.test(msg)
+            ? "Your bank declined this payment and asked for extra verification. Please try again and complete the bank's verification (OTP) when it appears. If it keeps failing, ask your bank to allow online/international card payments, or use another card."
+            : msg);
+        });
         element.on('cancel', () => onCancel?.());
       } catch (e) {
         onError?.(e.message || 'Could not load the payment form.');

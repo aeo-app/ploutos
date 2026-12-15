@@ -17,7 +17,7 @@ import { CompanyPhotos } from '../CompanyPhotos';
 import { ContentStudio } from '../ContentStudio';
 import { BlogStudio } from '../BlogStudio';
 import { MediaOptions, EMPTY_MEDIA, mediaPayload, reelPayload } from '../MediaOptions';
-import { CHANNELS, channelState, hkey, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek } from '../utils';
+import { CHANNELS, channelState, hkey, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek, PLAN_REEL_PERIOD } from '../utils';
 
 
 // Older cached posts (or a model slip) can have an empty visual — derive one from the post so it is never blank.
@@ -395,8 +395,8 @@ function CalendarBlock({ t }) {
   const ranked = (saved.selected_prompts || []).filter(Boolean);
   const pw = planWeek(payPlan);
   const planLine = pw
-    ? `Your ${payPlan.charAt(0).toUpperCase() + payPlan.slice(1).toLowerCase()} plan gives every week ${pw[0]} posters${pw[1] ? ` and ${pw[1]} reels` : ' (reels come with Growth and Scale)'}.`
-    : 'Every week has the posters and reels your plan includes: Starter 3 posters, Growth 5 posters and 2 reels, Scale 7 posters and 2 reels.';
+    ? `Your ${payPlan.charAt(0).toUpperCase() + payPlan.slice(1).toLowerCase()} plan gives you ${pw[0]} posters every week and ${pw[1]} reels a ${PLAN_REEL_PERIOD[String(payPlan).toLowerCase()] || 'week'}.`
+    : 'Your plan includes: Starter 3 posters a week and 2 reels a month, Growth 5 posters and 2 reels a week, Scale 7 posters and 3 reels a week.';
   const monthEnd = addDays(start, MONTH_DAYS - 1);
   const todayWeek = Math.floor(dayDiff(today, start0) / 7);                      // weeks since the calendar began (0 = first week)
   const weekIn = weekSel != null ? weekSel : (cycle === currentCycle ? Math.min(3, Math.max(0, todayWeek - cycle * 4)) : 0);
@@ -441,7 +441,7 @@ function CalendarBlock({ t }) {
   if (!data) return busy['social|' + key]
     ? <Generating title="Writing your social media calendar" text="This takes a minute or two. Your posters are created right after." steps={CAL_STEPS} />
     : !ranked.length ? <><BrandKitGate /><RankFirst /></>
-    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. On Growth and Scale, the 2 weekly reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
+    : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. The reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
 
   const brand = state.request.company_name || 'Your company';
   const handle = hostOf(state.request.url).split('.')[0] || 'yourcompany';
@@ -466,7 +466,6 @@ function CalendarBlock({ t }) {
   groups.forEach(g => { const f = g.items[0].post; g.title = (g.reel && f.title ? f.title : String(f.text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s/)[0]).slice(0, 90); });
   const todayOffset = dayDiff(today, start);
   const hasMedia = (p) => (p.reel ? !!p.st.vid : !!p.st.img);
-  const reelsLocked = !acting && !!pstat && pstat.plan === 'starter';   // Starter: reels come with Growth and Scale
   const statusOf = (g) => {
     const n = g.items.length, pub = g.items.filter(p => p.st.published);
     if (pub.length === n) return { k: 'published', label: 'Published', color: '#047857', bg: '#ecfdf5', bd: '#34d399' };
@@ -475,7 +474,6 @@ function CalendarBlock({ t }) {
     const sc = g.items.filter(p => p.st.sched_at && p.st.sched_id);
     if (sc.length) return { k: 'scheduled', label: sc.length === n ? 'Scheduled' : `Scheduled on ${sc.length} of ${n}`, color: '#1d4ed8', bg: '#eff6ff', bd: '#93c5fd' };
     if (g.items.some(hasMedia)) return { k: 'ready', label: 'Ready to schedule', color: '#6d28d9', bg: '#f5f3ff', bd: '#c4b5fd' };
-    if (g.reel && reelsLocked) return { k: 'todo', label: 'Growth & Scale only', color: '#92400e', bg: '#fffbeb', bd: '#fcd34d' };
     return { k: 'todo', label: 'Not created yet', color: '#475569', bg: '#fff', bd: '#cbd5e1' };
   };
   const firstPub = (g) => g.items.filter(p => p.st.published && p.st.pub_at).map(p => p.st.pub_at).sort()[0];
@@ -704,16 +702,13 @@ function CalendarBlock({ t }) {
   const nR = pstat && pstat.can_generate_reels ? Math.max(0, pstat.reel_limit - pstat.reels_made) + ((passLeft && passLeft.reel) || 0) : 0;
   const noGeneration = !acting && !!pstat && pstat.poster_limit === 0 && pstat.reel_limit === 0 && !passLeft;
   const passUsed = !acting && !!passLeft && !nP && !nR && !(passLeft.poster || passLeft.reel);
-  const starterReels = !acting && !!pstat && pstat.plan === 'starter';
-  const lockedReels = reelsLocked ? weekGroups.filter(g => g.reel && !g.items.some(hasMedia)).length : 0;
   const madeAny = !!pstat && (pstat.posters_made || pstat.reels_made);
   const weekRange = `${fmtDate(weekStart, { day: 'numeric', month: 'short' })} – ${fmtDate(addDays(weekStart, 6), { day: 'numeric', month: 'short' })}`;
   const cap = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : '');
   const planNote = !pstat ? null : passLeft
     ? <span className="ae-note">Your Starter Pass: {passLeft.poster || 0} poster and {passLeft.reel || 0} reel left.</span>
     : pstat.plan
-      ? <span className="ae-note">Your {cap(pstat.plan)} plan: {plural(pstat.poster_limit, 'poster')}{pstat.reel_limit ? ` + ${plural(pstat.reel_limit, 'reel')}` : ''} a week. Made this week: {plural(pstat.posters_made, 'poster')}{pstat.reel_limit ? `, ${plural(pstat.reels_made, 'reel')}` : ''}.
-          {starterReels && <> {lockedReels ? `This week's ${lockedReels === 1 ? 'reel comes' : `${lockedReels} reels come`} with Growth and Scale, so they are not included.` : 'Reels come with Growth and Scale.'} <button type="button" className="ae-linkbtn" onClick={() => requirePayment('aeoSocial')}>Upgrade</button></>}</span>
+      ? <span className="ae-note">Your {cap(pstat.plan)} plan: {plural(pstat.poster_limit, 'poster')} a week{pstat.reel_limit ? ` + ${plural(pstat.reel_limit, 'reel')} a ${pstat.reel_period || 'week'}` : ''}. Made {pstat.reel_period === 'month' ? 'so far' : 'this week'}: {plural(pstat.posters_made, 'poster')}{pstat.reel_limit ? `, ${plural(pstat.reels_made, 'reel')}` : ''}.</span>
       : null;
   const weekCounts = (list) => {
     const c = { todo: 0, ready: 0, scheduled: 0, published: 0 };
@@ -843,7 +838,6 @@ function CalendarBlock({ t }) {
           <span><i className="s-ready" /><b>{wk.ready}</b> ready to schedule</span>
           <span><i className="s-sched" /><b>{wk.scheduled}</b> scheduled</span>
           <span><i className="s-pub" /><b>{wk.published}</b> published</span>
-          {lockedReels > 0 && <span className="ae-note">{lockedReels === 1 ? '1 of these is a reel' : `${lockedReels} of these are reels`}, which come with Growth and Scale.</span>}
         </div>
 
         <div className="ae-genbox" data-testid="poster-action">
@@ -980,7 +974,7 @@ function CalendarBlock({ t }) {
           const connOn = channelState(p.c, conn[p.c.platform], false).key === 'on';
           const freeLocked = !acting && !!data.limited;
           const word = reelWord(p.c);
-          const lockGen = noGeneration ? 'Posters and reels are created on paid plans.' : (starterReels && p.reel) ? 'Reels come with the Growth and Scale plans.' : '';
+          const lockGen = noGeneration ? 'Posters and reels are created on paid plans.' : '';
           const why = isPub || manualOnly(p) ? ''
             : !has ? (p.reel ? `Create or upload the ${word} first.` : 'Create or upload the image first. Every poster needs one.')
             : freeLocked ? 'Scheduling and publishing come with a paid plan.'

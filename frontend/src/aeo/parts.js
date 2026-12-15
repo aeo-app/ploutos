@@ -5,7 +5,8 @@ import { socialPublishApi } from '../api/socialPublishApi';
 import { rememberPageBeforeOAuthRedirect, rememberAdminConnect, rememberConnectAttempt, markConnectInProgress, clearConnectInProgress, platformsOfGroup } from '../utils/oauthReturn';
 import { useConnectProgress } from './useConnectProgress';
 import { useAeo, usePromptRows } from './AeoContext';
-import { ENG_SHORT, INTENT, SOCIAL_ORDER, CHANNELS, channelState, engCell, isReal, promptVis, num, hostOf, searchesTitle } from './utils';
+import { usePayment } from '../context/PaymentContext';
+import { competitorLimit, ENG_SHORT, INTENT, SOCIAL_ORDER, CHANNELS, channelState, engCell, isReal, promptVis, num, hostOf, searchesTitle } from './utils';
 
 export function EngCell({ x, j, names }) {
   const c = engCell(x, j, names);
@@ -131,13 +132,18 @@ export function SelectionBar() {
 /* ── Competitors ─────────────────────────────────────────────────────────── */
 export function useCompetitorRows() {
   const { analysis, saved } = useAeo();
+  const { isPaid, plan } = usePayment();
   const base = analysis?.competitors || [];
   const have = new Set(base.map(c => c.name.toLowerCase()));
   const pending = saved.custom_competitors.filter(c => !have.has(c.name.toLowerCase()))
     .map(c => ({ name: c.name, domain: c.domain || 'Domain pending', share_of_voice: 0, domain_authority: 0, prompts_cited: 0, top_engine: '', is_you: false, custom: true, pending: true }));
   const rows = [...base, ...pending];
+  // The plan covers 2 (Starter), 3 (Growth) or 5 (Scale) competitors; the ones you added come first.
+  const cap = isPaid ? competitorLimit(plan) : null;
+  const addedCount = saved.custom_competitors.length;
+  // The plan limits how many can be ADDED (canAdd below). Competitors already there stay visible after a plan change.
   const max = Math.max(1, ...rows.map(r => r.share_of_voice));
-  return { rows, max };
+  return { rows, max, cap, canAdd: !cap || addedCount < cap, plan };
 }
 
 export function CompetitorsMini() {

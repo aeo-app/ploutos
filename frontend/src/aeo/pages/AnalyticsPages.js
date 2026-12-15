@@ -209,10 +209,10 @@ export function PromptsPage() {
 export function CompetitorsAeoPage() {
   const { analysis, addCompetitor, removeCompetitor } = useAeo();
   const { state } = useApp();
-  const { rows, max } = useCompetitorRows();
+  const { rows, max, cap, canAdd, plan } = useCompetitorRows();
   const [name, setName] = useState('');
   const [dom, setDom] = useState('');
-  const add = () => { addCompetitor(name, dom); setName(''); setDom(''); };
+  const add = () => { if (!canAdd) return; addCompetitor(name, dom); setName(''); setDom(''); };
   if (!analysis && !rows.length) return <EmptyAnalysis />;
   const total = analysis?.prompts_total || (analysis?.prompts || []).filter(p => !p.locked).length;
   return (
@@ -240,8 +240,8 @@ export function CompetitorsAeoPage() {
       <div className="ae-add" style={{ gap: 8 }}>
         <input className="ae-input" style={{ minWidth: 160 }} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="Competitor name" maxLength={120} />
         <input className="ae-input" style={{ minWidth: 160 }} value={dom} onChange={e => setDom(e.target.value)} onKeyDown={e => e.key === 'Enter' && add()} placeholder="website.com" maxLength={120} />
-        <button className="ae-btn primary" onClick={add}>Add competitor</button>
-        <span className="ae-note" style={{ flexBasis: '100%' }}>Added competitors are included in share of voice on the next run.</span>
+        <button className="ae-btn primary" onClick={add} disabled={!canAdd} data-testid="add-competitor">Add competitor</button>
+        <span className="ae-note" style={{ flexBasis: '100%' }}>{cap ? `Your ${String(plan || '').replace(/^./, c => c.toUpperCase())} plan covers ${cap} competitors${canAdd ? '' : ', so you have added the most you can. Remove one to add another'}. ` : ''}Added competitors are included in share of voice on the next run.</span>
       </div>
       {analysis?.disclaimer && <span className="ae-note">{analysis.disclaimer}</span>}
     </section>

@@ -51,6 +51,12 @@ def failure_reason(live: dict | None) -> str:
     err = live.get("last_payment_error") or live.get("last_error") or {}
     code = str(_pick(att, "failure_code") or _pick(err, "code") or "").strip().lower()
     message = _pick(err, "message") or _pick(att, "failure_message", "failure_reason", "message")
+    # ISO response 93 ("transaction cannot be completed - violation of law") is the issuer refusing a payment it wanted
+    # authenticated or does not allow for this card. Say what the customer can actually do about it.
+    if code in ("93", "violation_of_law") or "violation of law" in str(message or "").lower():
+        return ("Your bank declined this payment and asked for extra verification. Please try again and complete the bank's "
+                "verification (OTP) when it appears. If it keeps failing, ask your bank to allow online/international card "
+                "payments, or use another card.")
     friendly = _FRIENDLY.get(code)
     if friendly:
         return friendly

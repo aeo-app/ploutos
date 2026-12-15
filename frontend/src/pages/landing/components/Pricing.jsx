@@ -24,9 +24,7 @@ const FALLBACK_PLANS = [
       '3 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
       '2 reels a month · Instagram & YouTube',
       '2 blogs a month',
-      'Monthly AI visibility & site audit',
       'Competitor analysis (2 competitors)',
-      '30-day social media calendar',
     ],
   },
   {
@@ -40,8 +38,6 @@ const FALLBACK_PLANS = [
       'Weekly audit with automatic site fixes',
       'Competitor analysis (3 competitors)',
       '5 backlinks a month',
-      'Monthly content gap plan',
-      '30-day social media calendar',
     ],
   },
   {
@@ -56,23 +52,17 @@ const FALLBACK_PLANS = [
       'Competitor analysis (5 competitors)',
       '8 backlinks a month',
       '10 forum submissions a month',
-      'Monthly strategy report',
-      '30-day social media calendar',
-      'Priority support',
     ],
   },
   {
     plan_id: 'agency', name: 'Agency', blurb: 'For agencies managing several brands', highlight: false,
     ranking_prompts: 10, tracked_prompts: 30, per_brand: true, brands_included: 3,
     features: [
-      'Multiple domains, one account',
+      '4 domains, one account',
       'Per brand: 5 posts a week on Facebook, Instagram, LinkedIn & Google Business Profile',
       'Per brand: 2 reels and 2 blogs a week',
       'Per brand: weekly audit with automatic site fixes',
       'Per brand: 5 backlinks and 10 forum submissions a month',
-      'Per brand: 30-day social media calendar',
-      'White-label client reports',
-      'Client workspaces and team seats',
     ],
   },
 ];

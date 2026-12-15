@@ -12,12 +12,12 @@ const keyOf = (p) => String(p || '').trim().toLowerCase();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const readMins = (words) => Math.max(1, Math.ceil((words || 1000) / 230));
 const draftKey = (prompt, title) => `${prompt}|${title}`;
-const PLAN_NAME = { starter: 'Starter', growth: 'Growth', scale: 'Scale' };
+const PLAN_NAME = { starter: 'Starter', growth: 'Growth', scale: 'Scale', agency: 'Agency' };
 const fmtDay = (iso) => {
   const d = new Date(`${iso}T00:00:00`);
   return isNaN(d) ? 'next month' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
-const allowText = (a) => `${PLAN_NAME[a.plan] || 'Your'} plan: blogs for ${a.limit} prompts a month · ${a.used} of ${a.limit} used this month · resets ${fmtDay(a.resets_on)}`;
+const allowText = (a) => `${PLAN_NAME[a.plan] || 'Your'} plan: ${a.limit} blogs a ${a.period || 'month'} · ${a.used} of ${a.limit} written this ${a.period || 'month'} · resets ${fmtDay(a.resets_on)}`;
 const ORIGIN_NOTE = {
   pending: 'Team review requested. Our team will check and edit this blog for you.',
   verified: 'Checked and finalised by our team.',
@@ -233,9 +233,8 @@ function BlogDoc({ b, draft, prompt, onSave, onApprove, onRequest }) {
 function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
   const { requirePayment } = useApp();
   if (busy) return <Working title={`Writing “${b.title}”`} text="A complete, ready-to-publish blog. This takes about a minute." />;
-  // Subscribers get blogs for a set number of prompts a month; a prompt that already has a blog this month uses no new one.
-  const counted = !!allow && allow.prompts.includes(keyOf(prompt));
-  const full = !!allow && !counted && !allow.can_write_new;
+  // Subscribers get a set number of blogs a week or a month, by plan; every new blog uses one.
+  const full = !!allow && !allow.can_write_new;
   return (
     <div className="ae-bs-write" data-testid="blog-write">
       <span className="ae-bs-type">{b.type}</span>
@@ -250,14 +249,14 @@ function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
       ) : full ? (
         <div className="ae-cs-lock" data-testid="blog-limit">
           <span>{allow.plan === 'starter'
-            ? `Your Starter plan includes blogs for ${allow.limit} prompts a month, and they are used. Upgrade to Growth for 15 a month, or write more from ${fmtDay(allow.resets_on)}.`
-            : `You have used this month's blogs for ${allow.limit} prompts. You can write more from ${fmtDay(allow.resets_on)}.`}</span>
+            ? `Your Starter plan includes ${allow.limit} blogs a month, and they are all written. Upgrade to Growth for 2 a week, or write more from ${fmtDay(allow.resets_on)}.`
+            : `You have written the ${allow.limit} blogs your plan includes this ${allow.period || 'month'}. You can write more from ${fmtDay(allow.resets_on)}.`}</span>
           {allow.plan === 'starter' && <button type="button" className="ae-btn primary" onClick={() => requirePayment('aeoBlog')}>See plans</button>}
         </div>
       ) : (
         <div className="ae-bs-tools">
           <button type="button" className="ae-btn primary" onClick={onWrite} data-testid="write-blog">Write this blog</button>
-          {allow && <span className="ae-note">{counted ? 'This prompt already has a blog this month, so this one uses no extra prompt.' : `This uses 1 of your ${allow.limit} prompts for this month (${allow.used} used, ${allow.left} left).`}</span>}
+          {allow && <span className="ae-note">{`This uses 1 of your ${allow.limit} blogs for this ${allow.period || 'month'} (${allow.used} written, ${allow.left} left).`}</span>}
         </div>
       )}
     </div>

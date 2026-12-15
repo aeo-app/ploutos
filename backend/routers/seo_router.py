@@ -104,6 +104,9 @@ async def competitor_analysis(
     try:
         tracker = TokenUsageTracker()
         result = generate_competitor_analysis(req, usage_tracker=tracker, is_paid=is_user_paid(user_id))
+        # The plan covers 2 (Starter), 3 (Growth) or 5 (Scale) competitors; the ones the customer added come first.
+        from core.plan_limits import trim_competitors
+        result = trim_competitors(user_id, result, getattr(req, "extra_competitors", None))
         token_usage = tracker.as_dict()
     except Exception as e:
         logger.error(f"competitor_analysis failed: {e}", exc_info=True)

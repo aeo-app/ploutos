@@ -2,7 +2,7 @@
 services/poster_weeks.py - posters and reels are created one week at a time
 ===========================================================================
 A customer's calendar is made of 4-week months (month 1 starts on `calendar_start`); this module works in weeks, counted from that date
-(week 0, 1, 2 ...). What a week may hold depends on the plan (core/plan_limits): Starter 3 posters (no reels), Growth 5 + 2, Scale 7 + 2.
+(week 0, 1, 2 ...). What a week may hold depends on the plan (core/plan_limits): Starter 3 posters + 2 reels a month, Growth 5 + 2, Scale 7 + 3.
 A free account creates none; a Starter Pass covers 1 poster and 1 reel.
 
   * the current week: posters and reels can be created until the plan's numbers are reached;
@@ -24,7 +24,7 @@ from fastapi import HTTPException
 
 from core.paywall import payment_required, raise_if_lapsed
 from core import starter_pass
-from core.plan_limits import plan_id_of, weekly_limits
+from core.plan_limits import plan_id_of, reel_rule, weekly_limits
 from db.dynamo import get_aeo_content, get_aeo_state, save_aeo_content
 from db.payments_dynamo import is_user_paid
 
@@ -82,6 +82,16 @@ def _rec(user_id: str, week: int) -> dict:
     return get_aeo_content(user_id, KIND, f"w{week}") or {}
 
 
+def _reels_made(user_id: str, week: int) -> tuple[int, int, str]:
+    """(reels made in the plan's reel period, reels the plan includes in it, 'week' | 'month'). Starter's 2 reels are a
+    month: the 4 weeks of the calendar cycle this week belongs to."""
+    per, n = reel_rule(user_id)
+    if per == "month":
+        first = (week // WEEKS_PER_CYCLE) * WEEKS_PER_CYCLE
+        return sum(len(_rec(user_id, w).get("reels") or []) for w in range(first, first + WEEKS_PER_CYCLE)), n, per
+    return len(_rec(user_id, week).get("reels") or []), n, per
+
+
 def _gate(user_id: str, week: int) -> tuple[str, str]:
     """('', '') when this week may be created now, else (code, reason). code: ended | early | pay."""
     cur = current_week(user_id)
@@ -98,9 +108,11 @@ def _gate(user_id: str, week: int) -> tuple[str, str]:
 def status(user_id: str, week: int | None = None) -> dict:
     cur = current_week(user_id)
     week = cur if week is None else max(0, min(WEEKS - 1, int(week)))
-    posters, reels = weekly_limits(user_id)
+    posters, _ = weekly_limits(user_id)
     rec = _rec(user_id, week)
-    made, rmade = list(rec.get("dates") or []), list(rec.get("reels") or [])
+    made = list(rec.get("dates") or [])
+    reels_done, reels, reel_per = _reels_made(user_id, week)
+    rmade = [None] * reels_done
     start = week_start(user_id, week)
     nxt = start + timedelta(days=7)
     code, reason = _gate(user_id, week)
@@ -111,7 +123,7 @@ def status(user_id: str, week: int | None = None) -> dict:
     pass_reel = bool(pr.get("reel")) and code in ("", "pay")
     return {
         "week": week, "current_week": cur, "week_start": start.isoformat(), "plan": plan_id_of(user_id),
-        "poster_limit": posters, "posters_made": len(made), "reel_limit": reels, "reels_made": len(rmade),
+        "poster_limit": posters, "posters_made": len(made), "reel_limit": reels, "reels_made": len(rmade), "reel_period": reel_per,
         "can_generate": (not code and len(made) < posters) or pass_poster, "can_generate_reels": (not code and len(rmade) < reels) or pass_reel,
         "pass_remaining": pr or None,
         "next_available": nxt.isoformat() if (len(made) >= posters) else None,
@@ -133,21 +145,23 @@ def _check(user_id: str, day_date: str, acting: bool, field: str, limit_idx: int
         raise payment_required(user_id, "Posters and reels for later months need an active paid plan.")
     if code:
         raise HTTPException(status_code=409, detail=reason)
-    limit = weekly_limits(user_id)[limit_idx]
+    limit = weekly_limits(user_id)[0] if field == "dates" else _reels_made(user_id, week)[1]
     made = list(_rec(user_id, week).get(field) or [])
+    count = len(made) if field == "dates" else _reels_made(user_id, week)[0]
     iso = day.isoformat() if day else ""
     nxt = week_start(user_id, week) + timedelta(days=7)
     if iso and iso in made:
         if field == "dates":
             return      # this day's poster slot is already paid for: an empty poster (another platform, or an image the customer removed) can still get its image
         raise HTTPException(status_code=409, detail=f"This {noun} is already created for this week. Your next generation will be available on {_fmt(nxt)}.")
-    if len(made) >= limit:
+    if count >= limit:
         if starter_pass.can_use(user_id, kind):
             return      # the Starter Pass covers one more
         if limit == 0:
             raise_if_lapsed(user_id)
-            raise payment_required(user_id, "Reels come with the Growth and Scale plans. Upgrade to create reels." if kind == "reel" and plan_id_of(user_id)
-                                   else "Posters and reels are created on paid plans. Choose a plan to create them.")
+            raise payment_required(user_id, "Posters and reels are created on paid plans. Choose a plan to create them.")
+        if kind == "reel" and reel_rule(user_id)[0] == "month":
+            raise HTTPException(status_code=409, detail=f"Your plan includes {limit} reels a month and they are all created. Upgrade to Growth for 2 reels a week, or create more when your next calendar month starts.")
         raise HTTPException(status_code=409, detail=f"Your plan includes {limit} {noun}s a week and they are all created. Your next generation will be available on {_fmt(nxt)}.")
 
 
@@ -171,7 +185,8 @@ def _record(user_id: str, day_date: str, acting: bool, field: str) -> None:
             items = list(rec.get(field) or [])
             if day and day.isoformat() not in items:
                 # Past the plan's own allowance (or beyond the first month), this one is paid for by the Starter Pass.
-                if len(items) >= weekly_limits(user_id)[0 if field == "dates" else 1] or week >= WEEKS_PER_CYCLE:
+                over = len(items) >= weekly_limits(user_id)[0] if field == "dates" else _reels_made(user_id, week)[0] >= _reels_made(user_id, week)[1]
+                if over or week >= WEEKS_PER_CYCLE:
                     starter_pass.consume(user_id, "poster" if field == "dates" else "reel")
                 items.append(day.isoformat())
             save_aeo_content(user_id, KIND, f"w{week}", {**rec, "week": week, field: items, "first_at": rec.get("first_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")})

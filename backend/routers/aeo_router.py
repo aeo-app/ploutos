@@ -31,7 +31,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 
 from core.security import get_current_user_id, get_real_user_id, require_paid_access
 from core.workspaces import owner_of
-from core.plan_limits import blog_allowance, content_allowance, weekly_limits
+from core.plan_limits import blog_allowance, competitor_limit, content_allowance, plan_layout, weekly_limits
 from core.paywall import paywall_guard, payment_required, raise_if_lapsed, subscription_state
 from core import starter_pass
 from services.aeo_service import _drop_vendor
@@ -139,6 +139,12 @@ def _cached_or_generate(
     except Exception as e:
         logger.error(f"[aeo] {kind} generation failed: {e}", exc_info=True)
         raise HTTPException(status_code=502, detail=f"Could not generate this right now: {e}")
+    if saved and kind in ("social", "blog", "strategy", "seo"):
+        # Nothing already made is ever lost: before a saved item is replaced, its previous version is kept under its own kind.
+        try:
+            save_aeo_content(user_id, f"{kind}_backup", f"{key}|{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}", saved)
+        except Exception as e:  # noqa: BLE001 — a failed backup must not block the customer
+            logger.warning(f"[aeo] could not keep the previous {kind} for user={user_id}: {e}")
     try:
         save_aeo_content(user_id, kind, key, json.loads(result.model_dump_json()))
     except Exception as e:  # never lose a paid-for generation because the cache write failed
@@ -218,6 +224,7 @@ def prompts(req: AeoPromptsRequest, background: BackgroundTasks, user_id: str = 
         raise HTTPException(status_code=429, detail=f"An analysis can be run once every {FREE_ANALYSIS_INTERVAL_DAYS} days. Your next analysis is available on {when}.")
     job_id, is_new = analysis_jobs.start_job(user_id)
     if is_new:
+        req.max_competitors = competitor_limit(user_id) or 0      # the plan covers 2 / 3 / 5 competitors (a free account: no cap)
         background.add_task(analysis_jobs.run_job, user_id, job_id, req, starter_pass.full_access(user_id))
     return {"job_id": job_id, "status": "running"}
 
@@ -402,13 +409,13 @@ def _blog_allowance(user_id: str, acting: bool = False) -> Optional[BlogAllowanc
 
 
 def _blog_limit_error(a: BlogAllowance) -> HTTPException:
-    when = datetime.fromisoformat(a.resets_on).strftime("%d %b %Y") if a.resets_on else "next month"
+    when = datetime.fromisoformat(a.resets_on).strftime("%d %b %Y") if a.resets_on else f"next {a.period}"
     if a.plan == "starter":
-        return HTTPException(status_code=402, detail=f"Your Starter plan includes blogs for {a.limit} prompts a month. Upgrade to Growth for 15 a month, or write more from {when}.")
-    return HTTPException(status_code=429, detail=f"You have used this month's blogs for {a.limit} prompts. You can write more from {when}.")
+        return HTTPException(status_code=402, detail=f"Your Starter plan includes {a.limit} blogs a month and they are all written. Upgrade to Growth for 2 a week, or write more from {when}.")
+    return HTTPException(status_code=429, detail=f"You have written the {a.limit} blogs your plan includes this {a.period}. You can write more from {when}.")
 
 
-@router.get("/blog-allowance", response_model=Optional[BlogAllowance], summary="Prompts a subscriber can still get blogs for this month (null without a subscription)")
+@router.get("/blog-allowance", response_model=Optional[BlogAllowance], summary="Blogs a subscriber can still write this week/month (null without a subscription)")
 def blog_allowance_view(user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     return _blog_allowance(user_id, acting)
 
@@ -434,7 +441,7 @@ def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user
         if not saved:
             spend = _paid_or_pass(user_id, "blog", "Blog drafts are part of a paid plan.")
             a = None if acting else _blog_allowance(user_id)
-            if a and req.prompt.strip().lower() not in a.prompts and not a.can_write_new:
+            if a and not a.can_write_new:
                 raise _blog_limit_error(a)
         made_at = (saved or {}).get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
         out = _cached_or_generate(user_id, "blog", key, refresh, AeoBlogDraftResponse, lambda t: write(t, made_at))
@@ -658,6 +665,15 @@ def social_posts(req: AeoSocialRequest, user_id: str = Depends(get_current_user_
             opens = None
         if opens and datetime.now(timezone.utc) < opens:
             raise HTTPException(status_code=409, detail=f"Month {req.cycle + 1} of your calendar can be created from {opens.strftime('%d %b %Y')}.")
+    if limited and not acting and not req.refresh:
+        # Whatever was created while the plan was paid stays: once the plan has lapsed (payment not made) the saved paid calendar
+        # is still shown, with all its posters and reels. Nothing is removed; only making NEW content is paused.
+        kept = get_aeo_content(user_id, "social", _social_key(req.prompt, False, req.cycle))
+        if kept:
+            try:
+                return AeoSocialResponse(**{**kept, "cached": True})
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"[aeo] saved calendar for user={user_id} does not fit the schema: {e}")
     if limited and req.cycle:
         raise payment_required(user_id, "Later months are part of the paid plans.")
     key = _social_key(req.prompt, limited, req.cycle)
@@ -678,7 +694,7 @@ def social_posts(req: AeoSocialRequest, user_id: str = Depends(get_current_user_
                 raise HTTPException(status_code=409, detail=f"Your calendar for this month is already created. You can create a new one after {until.strftime('%d %b %Y')}.")
     res = _cached_or_generate(
         user_id, "social", key, req.refresh, AeoSocialResponse,
-        lambda t: generate_aeo_social(req, usage_tracker=t, limited=limited, posters=weekly_limits(user_id)[0] if not limited else 3),
+        lambda t: generate_aeo_social(req, usage_tracker=t, limited=limited, posters=plan_layout(user_id) if not limited else 3),
         valid=lambda d: social_shape_ok(d, limited),
     )
     # The calendar is built around keywords — the user's own, or the top 10 taken from their website
@@ -917,6 +933,9 @@ class SocialPostEdit(BaseModel):
 def edit_social_post(req: SocialPostEdit, user_id: str = Depends(get_current_user_id)):
     key = _social_key(req.prompt, not is_user_paid(user_id), req.cycle)
     doc = get_aeo_content(user_id, "social", key)
+    if not doc and not is_user_paid(user_id):       # a lapsed account still owns the calendar made while it was paid
+        key = _social_key(req.prompt, False, req.cycle)
+        doc = get_aeo_content(user_id, "social", key)
     if not doc:
         raise HTTPException(status_code=404, detail="Create the calendar for this prompt first.")
     posts = (doc.get("channels") or {}).get(req.channel) or []
@@ -978,7 +997,7 @@ def start_short(req: ShortRequest, background: BackgroundTasks, user_id: str = D
     from services import poster_weeks
     calendar_reel = str(req.day_date).startswith("aeo-")
     if calendar_reel:
-        poster_weeks.check_reel(user_id, req.day_date, acting)      # the plan's reels per week (Growth and Scale: 2; Starter: none)
+        poster_weeks.check_reel(user_id, req.day_date, acting)      # the plan's reels per week (Starter 2 a month, Growth 2, Scale 3 a week)
     params = req.model_dump()
     params["keywords"] = clean_keywords(params.get("keywords"))
     # Check the photos belong to this customer now, so a bad link fails straight away instead of inside the background job.
@@ -1068,7 +1087,8 @@ def write_state(patch: AeoStatePatch, user_id: str = Depends(get_current_user_id
             name = str((c or {}).get("name", "")).strip()[:120]
             if name:
                 comps.append({"name": name, "domain": str((c or {}).get("domain", "")).strip()[:120]})
-        changes["custom_competitors"] = comps[:25]
+        # The plan limits how many can be ADDED. Ones already saved are never dropped, even after a plan change.
+        changes["custom_competitors"] = comps[:max(competitor_limit(user_id) or 25, len(state.get("custom_competitors") or []))]
     if "calendar_keywords" in changes:
         changes["calendar_keywords"] = clean_keywords(changes["calendar_keywords"], 20)
     if "custom_blog_topics" in changes:
