@@ -280,13 +280,13 @@ class TrialRun:
     def _poster(self, brief: dict, question: dict, brand: dict, logo: Optional[bytes]) -> dict:
         from services.brand_overlay import accent_for, apply_designed_footer, apply_designed_headline, design_for
         from services.media_upload_service import upload_image
-        from services.openai_image_service import generate_image_from_prompt
+        from services.openai_image_service import generate_scene
         seed = f"{self.user_id}|trial|{brief['heading']}"
         design = design_for(seed)
         accent = accent_for(seed, logo)
         scene = brand_svc.build_photo_prompt(self.req.company_name, self.req.industry, brand, brief["visual"], self._keywords(question))
         scene += f"\nPhoto direction: {design['style']}.\n{design['space']}"
-        image = generate_image_from_prompt(scene, width=1080, height=1080)
+        image = generate_scene(scene, logo, width=1080, height=1080)
         image = apply_designed_headline(image, brief["heading"], brief["subheading"], design["layout"], accent)
         image = apply_designed_footer(image, brand, logo, design["footer"], design["footer_text"], accent)
         return {"image_url": upload_image(image, "trial-poster.png", self.user_id), "heading": brief["heading"],

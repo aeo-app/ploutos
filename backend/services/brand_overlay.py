@@ -16,7 +16,7 @@ import io
 import os
 import re
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
 
 _FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts")
 _FONT_FALLBACKS = (
@@ -136,6 +136,28 @@ def apply_brand_bar(image_bytes: bytes, brand: dict, logo_bytes: bytes | None) -
     out = Image.alpha_composite(base, layer).convert("RGB")
     buf = io.BytesIO()
     out.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def logo_reference(logo_bytes: bytes | None, side: int = 1024) -> bytes | None:
+    """The logo as a clean, large JPEG the image model can copy from (None if there is no readable logo)."""
+    logo = _open_logo(logo_bytes)
+    if not logo:
+        return None
+    box = logo.getchannel("A").getbbox()
+    if not box:
+        return None
+    logo = logo.crop(box)
+    pad = side // 10
+    scale = (side - 2 * pad) / max(logo.size)
+    logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))), Image.LANCZOS)
+    alpha = logo.getchannel("A")
+    # A white logo on a white card would reach the model as a blank picture.
+    light = ImageStat.Stat(logo.convert("L"), alpha).mean[0] > 215
+    card = Image.new("RGB", (logo.width + 2 * pad, logo.height + 2 * pad), (32, 34, 40) if light else (255, 255, 255))
+    card.paste(logo, (pad, pad), alpha)
+    buf = io.BytesIO()
+    card.save(buf, format="JPEG", quality=95)
     return buf.getvalue()
 
 

@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from services import brand_service as brand_svc
 from services import reels_engine
 from services.brand_overlay import accent_for, brand_bar_layer, font, headline_layer
-from services.openai_image_service import OpenAIImageError, generate_image_from_prompt
+from services.openai_image_service import OpenAIImageError, generate_scene
 from services.photo_service import company_photo_refs
 
 logger = logging.getLogger(__name__)
@@ -241,13 +241,13 @@ def photo_scene_seconds(n: int) -> float:
     return min(8.0, max(5.0, 16.0 / max(n, 1)))
 
 
-def _generated_scenes(company: str, industry: str, brand: dict, visual: str, title: str, keywords: list[str]) -> list[bytes]:
+def _generated_scenes(company: str, industry: str, brand: dict, logo: bytes | None, visual: str, title: str, keywords: list[str]) -> list[bytes]:
     n = max(2, min(SCENES, 4))
     prompts = [brand_svc.build_photo_prompt(company, industry, brand, sc, keywords, vertical=True)
                for sc in _scene_prompts(visual or title or company, n)]
 
     def one(p: str) -> bytes:
-        return generate_image_from_prompt(p, width=1080, height=1920)
+        return generate_scene(p, logo, width=1080, height=1920)
 
     with ThreadPoolExecutor(max_workers=n) as pool:
         return list(pool.map(one, prompts))
@@ -265,7 +265,7 @@ def generate_short(user_id: str, company: str, industry: str, brand: dict, logo:
         photos = photos[:MAX_PHOTO_SCENES]
         return compose_short(photos, brand, logo, _captions(title, keywords, len(photos), has_heading),
                              heading=heading, subheading=subheading, seconds=photo_scene_seconds(len(photos)), real_photos=True)
-    photos = _generated_scenes(company, industry, brand, visual, title, keywords)
+    photos = _generated_scenes(company, industry, brand, logo, visual, title, keywords)
     return compose_short(photos, brand, logo, _captions(title, keywords, len(photos), has_heading), heading=heading, subheading=subheading)
 
 
@@ -294,7 +294,7 @@ def _voiced_short(user_id: str, company: str, industry: str, brand: dict, logo: 
     if not photos:
         photos = company_photo_refs(user_id, title or text or company, count=MAX_PHOTO_SCENES)
     if not photos:
-        photos, real_photos = _generated_scenes(company, industry, brand, visual, title, keywords), False
+        photos, real_photos = _generated_scenes(company, industry, brand, logo, visual, title, keywords), False
     scenes = [_scene_jpeg(raw, real_photos) for raw in photos[:MAX_PHOTO_SCENES]]
     script = reels_engine.write_script(company, industry, title, text, keywords)
     try:
