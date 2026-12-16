@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { paymentApi } from '../api/paymentApi';
 import { withTokenExpiry } from '../api/authApi';
 import { PlanCards, PricingSectionHeader, PricingFooter } from '../components/payment/PlanCards';
+import { useCurrencySwitch } from '../components/payment/useCurrencySwitch';
 import { PaymentDropIn } from '../components/payment/PaymentDropIn';
 import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import { PaymentDetailsModal } from '../components/payment/PaymentDetails';
@@ -71,12 +72,12 @@ export function BillingPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const selectPlan = async (planId, billing = "monthly") => {
+  const selectPlan = async (planId, billing = "monthly", currency) => {
     setCheckoutStage('loading');
     setCheckoutError(null);
     setCheckoutResult(null);
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing, currency), authCtx);
       setCheckoutIntent(data);
       setCheckoutStage('ready');
     } catch (e) {
@@ -94,6 +95,14 @@ export function BillingPage() {
     setCheckoutResult(null);
   };
 
+  const planCurrency = useCurrencySwitch(catalog, setCatalog, authCtx);
+  const currencySwitch = {
+    ...planCurrency,
+    change: (code) => {
+      if (checkoutStage === 'ready' || checkoutStage === 'failed') cancelCheckout();   // a payment form that is already open is in the old currency
+      planCurrency.change(code);
+    },
+  };
 
   const pollForConfirmation = async (paymentIntentId) => {
     setCheckoutStage('confirming'); setCheckoutError(null);
@@ -208,6 +217,7 @@ export function BillingPage() {
               onSelect={selectPlan}
               disabled={checkoutStage === 'loading' || checkoutStage === 'confirming' || hasPending}
               ctaLabel={hasPending ? 'Payment pending…' : (isPaid ? 'Switch to this plan' : 'Choose plan')}
+              currencySwitch={currencySwitch}
             />
             <PricingFooter />
 
@@ -224,7 +234,7 @@ export function BillingPage() {
               <div style={{ marginTop: 14 }}><PaymentReceipt payment={checkoutResult} onContinue={cancelCheckout} continueLabel="Done" /></div>
             )}
             {checkoutStage === 'failed' && (checkoutResult || checkoutError) && (
-              <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id, checkoutIntent.billing)} /></div>
+              <div style={{ marginTop: 14 }}><PaymentFailure message={checkoutResult?.failure_reason || checkoutError} onRetry={() => selectPlan(checkoutIntent.plan_id, checkoutIntent.billing, checkoutIntent.currency)} /></div>
             )}
 
             {checkoutStage === 'ready' && checkoutIntent && (

@@ -56,7 +56,7 @@ from services.airwallex_service import (
     DEFAULT_CURRENCY,
     PAYMENT_CURRENCY,
     PLANS,
-    currency_for_country,
+    currency_for_visitor,
     viewer_country_from_headers,
     get_plan,
     create_customer as awx_create_customer,
@@ -194,6 +194,7 @@ def _compute_paid_until(plan_id: str | None = None, current_until: str | None = 
 async def list_plans(
     request: Request,
     country: str | None = Query(default=None, max_length=100),
+    chosen: str | None = Query(default=None, alias="currency", max_length=3),
     authorization: str | None = Header(default=None, alias="Authorization"),
     access_token: str | None = Header(default=None, alias="X-Access-Token"),
 ):
@@ -204,8 +205,8 @@ async def list_plans(
     checkout pricing, so the UI and actual plan charges can never drift.
     """
     registered_country = _country_from_authorization(authorization, access_token)
-    # Where the visitor is right now wins (CDN header, then the browser's hint); the registered country is the fallback.
-    currency = currency_for_country(viewer_country_from_headers(request.headers) or country or registered_country)
+    # The currency picked on the page wins. Otherwise: where the visitor is right now (CDN header, then the browser's hint), then the registered country.
+    currency = currency_for_visitor(chosen, viewer_country_from_headers(request.headers) or country or registered_country)
     # Signed-out visitors (the landing page) always see the real price list; the autopay test
     # price (Starter = 1, 1 day) only appears for signed-in users, in the dashboard.
     marketing = not (authorization or access_token)
@@ -277,7 +278,7 @@ async def create_intent(
     frontend needs to mount the Airwallex Drop-in Element.
     """
     try:
-        currency = currency_for_country(viewer_country_from_headers(request.headers) or req.country or _country_from_authorization(authorization, access_token))
+        currency = currency_for_visitor(req.currency, viewer_country_from_headers(request.headers) or req.country or _country_from_authorization(authorization, access_token))
         billing = normalize_billing(req.billing)
         plan = get_plan(req.plan_id, currency, billing=billing)
     except KeyError:
@@ -456,12 +457,13 @@ async def payment_status(
 
 
 class CreatePassIntentRequest(BaseModel):
-    country: str | None = None      # the browser's hint, same as for the plans; the server decides the currency and amount
+    country: str | None = None      # the browser's hint, same as for the plans; the server decides the amount
+    currency: str | None = None     # the currency picked on the pricing screen, same as for the plans
 
 
-def _pass_currency(request: Request, country: str | None, authorization: str | None, access_token: str | None) -> str:
-    """INR for India, SGD for Singapore (and for every other country, as the pass has just those two prices). Same country order as the plans."""
-    c = currency_for_country(viewer_country_from_headers(request.headers) or country or _country_from_authorization(authorization, access_token))
+def _pass_currency(request: Request, country: str | None, authorization: str | None, access_token: str | None, chosen: str | None = None) -> str:
+    """The picked currency, or the country's: INR for India, SGD for everyone else (also when USD is picked, as the pass has just those two prices)."""
+    c = currency_for_visitor(chosen, viewer_country_from_headers(request.headers) or country or _country_from_authorization(authorization, access_token))
     return c if c in starter_pass.PASS_PRICES else "SGD"
 
 
@@ -469,11 +471,12 @@ def _pass_currency(request: Request, country: str | None, authorization: str | N
 async def pass_state(
     request: Request,
     country: str | None = Query(default=None, max_length=100),
+    chosen: str | None = Query(default=None, alias="currency", max_length=3),
     authorization: str | None = Header(default=None, alias="Authorization"),
     access_token: str | None = Header(default=None, alias="X-Access-Token"),
     user_id: str = Depends(get_current_user_id),
 ):
-    cur = _pass_currency(request, country, authorization, access_token)
+    cur = _pass_currency(request, country, authorization, access_token, chosen)
     return {**starter_pass.public_state(user_id), "currency": cur, "amount": starter_pass.PASS_PRICES[cur]}
 
 
@@ -486,7 +489,7 @@ async def create_pass_intent(
     user_id: str = Depends(get_current_user_id),
     _owner: str = Depends(require_account_owner),
 ):
-    currency = _pass_currency(request, req.country, authorization, access_token)
+    currency = _pass_currency(request, req.country, authorization, access_token, req.currency)
     st = starter_pass.public_state(user_id)
     if not st["eligible"]:
         raise HTTPException(status_code=409, detail="The Starter Pass is for free accounts, and can be bought once." if not st["bought"] else "You already have the Starter Pass.")

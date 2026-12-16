@@ -19,7 +19,7 @@ export function getBrowserCountry() {
 export function formatPlanAmount(amount, currency) {
   const v = parseFloat(amount);
   if (!Number.isFinite(v)) return String(amount);
-  // Whole amounts show without decimals (S$50); a fractional amount keeps its cents ($31.20) so a yearly price is never rounded.
+  // Whole amounts show without decimals (SGD 50); a fractional amount keeps its cents ($31.20) so a yearly price is never rounded.
   const whole = Math.abs(v - Math.round(v)) < 0.005;
   return (whole ? Math.round(v) : v).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US', whole ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

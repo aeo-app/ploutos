@@ -6,6 +6,7 @@ import { withTokenExpiry } from '../../api/authApi';
 import { PlanCards, PricingSectionHeader, PricingFooter } from './PlanCards';
 import { PaymentDropIn } from './PaymentDropIn';
 import { StarterPassOffer } from './StarterPass';
+import { useCurrencySwitch } from './useCurrencySwitch';
 import { PaymentReceipt, PaymentFailure, PaymentPending, waitForPaymentOutcome } from './PaymentResult';
 import s from './UnlockModal.module.css';
 
@@ -31,6 +32,7 @@ export function UnlockModal({
 
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState(null);
+  const currencySwitch = useCurrencySwitch(catalog, setCatalog, authCtx);
 
   const [intent, setIntent] = useState(null);
   const [result, setResult] = useState(null);
@@ -44,11 +46,11 @@ export function UnlockModal({
     // eslint-disable-next-line
   }, []);
 
-  const selectPlan = useCallback(async (planId, billing = "monthly") => {
+  const selectPlan = useCallback(async (planId, billing = "monthly", currency) => {
     setStage('loading');
     setError(null);
     try {
-      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing), authCtx);
+      const data = await withTokenExpiry(paymentApi.createIntent(planId, billing, currency), authCtx);
       setIntent(data);
       setStage('ready');
     } catch (e) {
@@ -95,7 +97,7 @@ export function UnlockModal({
             {!catalog && !catalogError && <div className={s.loadingRow}><span className={s.spinner} /><span>Loading plans…</span></div>}
             {catalog && (
               <>
-                <PlanCards plans={catalog.plans} onSelect={selectPlan} ctaLabel="Unlock now" />
+                <PlanCards plans={catalog.plans} onSelect={selectPlan} ctaLabel="Unlock now" currencySwitch={currencySwitch} />
                 <PricingFooter />
               </>
             )}
@@ -140,7 +142,7 @@ export function UnlockModal({
             />
             {error && stage !== 'failed' && <div className={s.errorBox}>{error}</div>}
             {stage === 'failed' && (
-              <PaymentFailure message={result?.failure_reason || error} onRetry={() => selectPlan(intent.plan_id, intent.billing)} />
+              <PaymentFailure message={result?.failure_reason || error} onRetry={() => selectPlan(intent.plan_id, intent.billing, intent.currency)} />
             )}
           </div>
         )}

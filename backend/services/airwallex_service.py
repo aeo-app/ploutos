@@ -203,6 +203,16 @@ def currency_for_country(country: str | None) -> str:
     return COUNTRY_CURRENCIES.get(value) or COUNTRY_CURRENCIES.get(value.upper()) or DEFAULT_CURRENCY
 
 
+# What the currency selector on the pricing screens offers.
+SELECTABLE_CURRENCIES = ("INR", "SGD", "USD")
+
+
+def currency_for_visitor(chosen: str | None, country: str | None) -> str:
+    """The currency the customer picked wins; without a (valid) pick it follows their country."""
+    code = (chosen or "").strip().upper()
+    return code if code in SELECTABLE_CURRENCIES else currency_for_country(country)
+
+
 PLANS: dict[str, dict] = {
     "starter": {
         "name": "Starter",
