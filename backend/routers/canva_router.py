@@ -72,7 +72,7 @@ from services.media_upload_service import MediaUploadError, upload_image
 from services import brand_service as brand_svc
 from services.brand_overlay import apply_brand_bar, apply_headline, apply_designed_headline, apply_designed_footer, design_for, accent_for
 from services.openai_image_service import OpenAIImageError
-from services.openai_image_service import generate_image_from_prompt as generate_image_via_openai, edit_image_from_photos, photo_edit_prompt
+from services.openai_image_service import generate_scene, edit_image_from_photos, photo_edit_prompt
 from services.photo_service import PhotoError, load_photos, company_photo_refs
 
 logger = logging.getLogger(__name__)
@@ -479,7 +479,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
             # Built from the customer's real photographs.
             image_bytes = edit_image_from_photos(photo_edit_prompt(req.visual_suggestion, space_hint=f"{design['style']}. {design['space']}"), photos, width=1080, height=1080)
         else:
-            image_bytes = generate_image_via_openai(scene, width=1080, height=1080)
+            image_bytes = generate_scene(scene, logo_bytes, width=1080, height=1080)
     except OpenAIImageError as e:
         raise HTTPException(status_code=502, detail=f"Could not generate an image for this poster: {e}")
     try:

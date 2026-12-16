@@ -58,7 +58,7 @@ from services import short_jobs
 from services.media_upload_service import upload_video
 from services.shorts_service import ShortError, check_uploaded_short, to_mp4
 from services.brand_overlay import apply_brand_bar
-from services.openai_image_service import generate_image_from_prompt as generate_image_via_openai
+from services.openai_image_service import generate_scene
 
 logger = logging.getLogger(__name__)
 from core.plan_limits import plan_layout
@@ -417,7 +417,7 @@ def generate_image(user_id: str, req: GenImageRequest, admin_id: str = Depends(r
     biz = _business(user_id)
     brief = brand_svc.build_photo_prompt(req.brand or biz["company_name"], biz["industry"], brand, req.visual, (get_aeo_state(user_id).get("calendar_keywords") or []))
     try:
-        data = generate_image_via_openai(brief, width=1080, height=1080)
+        data = generate_scene(brief, logo_bytes, width=1080, height=1080)
     except OpenAIImageError as e:
         raise HTTPException(status_code=502, detail=f"Could not generate an image: {e}")
     try:

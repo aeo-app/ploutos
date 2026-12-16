@@ -25,6 +25,8 @@ import os
 
 import requests
 
+from services.brand_overlay import logo_reference
+
 logger = logging.getLogger(__name__)
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
@@ -41,12 +43,30 @@ class OpenAIImageError(Exception):
 # cartoon, illustration, vector or 3D render. Applied centrally here so every
 # caller (customer calendar, admin calendar, poster flow) gets the same look.
 # Set IMAGE_STYLE_REALISTIC=0 to switch the wrapper off.
-REALISTIC_STYLE = (
+_PHOTO_STYLE = (
     "Style: a realistic, real-world photograph taken with a professional camera "
     "(natural lighting, true-to-life colours and textures, real people, places and objects, "
     "shallow depth of field, editorial / stock-photography quality). "
     "Avoid cartoon, comic, anime, illustration, vector art, clip-art, flat design, "
-    "3D render, painting and AI-looking plastic skin. No text, captions, logos or watermarks in the image."
+    "3D render, painting and AI-looking plastic skin."
+)
+REALISTIC_STYLE = f"{_PHOTO_STYLE} No text, captions, logos or watermarks in the image."
+
+# Every scene is drawn on its own, so a company name left to the model comes out in a different made-up design each time.
+_LOGO_RULE = (
+    "The attached image is the company's official logo. It is a design reference, not a photograph to edit: take a completely new "
+    "photograph of the scene described above.\n"
+    "Branding: if something prominent in this scene would carry the company's branding in real life (whatever suits this line of "
+    "business, such as a vehicle, packaging, a uniform or a sign), print this exact logo on it: same symbol, same lettering and "
+    "spelling, same colours and proportions, large enough to read clearly, following the surface naturally. Use it on one or two "
+    "large objects close to the camera at most. Anything small, distant or out of focus stays completely plain, including caps and the "
+    "clothes of people in the background. If nothing in the scene would naturally carry branding, leave the logo out completely.\n"
+    "Never write the company's name in any other style, never invent another logo, brand, name or slogan, and never add the logo as an "
+    "overlay, sticker, watermark or floating graphic. No captions or other text."
+)
+_PLAIN_RULE = (
+    "Branding: every object in the scene is plain and unbranded, including vehicles, packaging, uniforms, signs, screens and documents. "
+    "Never write the company's name and never invent a logo, brand, name or slogan."
 )
 
 
@@ -157,7 +177,20 @@ def photo_edit_prompt(scene: str, *, heading_space: bool = False, space_hint: st
     return "\n".join(parts)
 
 
-def edit_image_from_photos(prompt: str, photos: list[bytes], *, width: int | None = None, height: int | None = None) -> bytes:
+def generate_scene(scene: str, logo: bytes | None, *, width: int | None = None, height: int | None = None) -> bytes:
+    """A photograph made by the AI in which the company's branding, where it shows at all, is the customer's own logo."""
+    reference = logo_reference(logo)
+    if reference:
+        try:
+            return edit_image_from_photos(f"{scene.strip()}\n\n{_LOGO_RULE}\n\n{_PHOTO_STYLE}", [reference],
+                                          width=width, height=height, fidelity="high")
+        except OpenAIImageError as e:
+            logger.warning(f"[image] could not use the logo, making a plain scene instead: {e}")
+    return generate_image_from_prompt(f"{scene.strip()}\n\n{_PLAIN_RULE}", width=width, height=height)
+
+
+def edit_image_from_photos(prompt: str, photos: list[bytes], *, width: int | None = None, height: int | None = None,
+                           fidelity: str | None = None) -> bytes:
     """Makes one image from the customer's own photographs (OpenAI image edits, several inputs allowed) and returns
     the raw image bytes. Raises OpenAIImageError on any failure."""
     if not OPENAI_API_KEY:
@@ -168,7 +201,7 @@ def edit_image_from_photos(prompt: str, photos: list[bytes], *, width: int | Non
     data = {"model": model, "prompt": prompt, "size": _closest_supported_size(width, height), "n": "1"}
     if model.startswith("gpt-image"):
         data["quality"] = os.getenv("OPENAI_IMAGE_QUALITY", "low")
-        data["input_fidelity"] = os.getenv("OPENAI_INPUT_FIDELITY", "low")   # keep the real subjects faithful
+        data["input_fidelity"] = fidelity or os.getenv("OPENAI_INPUT_FIDELITY", "low")   # keep the real subjects faithful
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
     field = "image[]" if len(photos) > 1 or model.startswith("gpt-image") else "image"
 
