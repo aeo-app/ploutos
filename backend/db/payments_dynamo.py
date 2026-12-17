@@ -31,6 +31,7 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
+from core import extra_time
 from core.workspaces import owner_of
 from db.dynamo import _from_dynamo, _now_iso, _pk as _data_pk, _to_dynamo
 
@@ -340,17 +341,14 @@ def set_user_paid(
     table = _get_payments_table()
     existing = get_user_entitlement(user_id)
     # paid_since = when this stretch of paid access began (a free user upgrading, or someone coming back after
-    # access lapsed). Renewals keep it. The analysis limit uses it to give one fresh run after upgrading.
+    # access lapsed). Renewals keep it, and so does paying during the extra time after a plan ends (access never stopped).
+    # The analysis limit uses it to give one fresh run after upgrading.
     lapsed = False
     if is_paid:
         lapsed = not existing.get("is_paid")
         until = existing.get("paid_until")
         if not lapsed and until:
-            try:
-                u = datetime.fromisoformat(str(until).replace("Z", "+00:00"))
-                lapsed = (u if u.tzinfo else u.replace(tzinfo=timezone.utc)) < datetime.now(timezone.utc)
-            except ValueError:
-                pass
+            lapsed = not extra_time.has_access(until)
     # An UPDATE of only the fields given (never a whole-item overwrite): two webhooks for the same payment
     # (payment_intent.succeeded and payment_consent.verified) arrive within milliseconds of each other, and a
     # read-then-overwrite let the second one erase what the first had just written (e.g. the activation).
@@ -527,7 +525,8 @@ def get_user_entitlement(user_id: str) -> dict:
 
 def is_user_paid(user_id: str) -> bool:
     """True if the user has active paid access right now (handles
-    subscription expiry — paid_until in the past means access lapsed).
+    subscription expiry — access lapses at paid_until plus the extra
+    time every ended plan gets, see core/extra_time.py).
 
     Admins always pass this check, regardless of entitlement — they need
     full, unlocked access to review/edit every user's content (see
@@ -544,13 +543,12 @@ def is_user_paid(user_id: str) -> bool:
     paid_until = ent.get("paid_until")
     if paid_until is None:
         return True  # one-time-forever unlock, no expiry
-    try:
-        return datetime.fromisoformat(paid_until.replace("Z", "+00:00")) > datetime.now(timezone.utc)
-    except (ValueError, AttributeError):
+    if extra_time.parse_ts(paid_until) is None:
         # Malformed timestamp — fail closed (treat as not paid) rather than
         # silently granting access on bad data.
         logger.warning(f"[payments_dynamo] unparseable paid_until={paid_until!r} for user={user_id}; denying access")
         return False
+    return extra_time.has_access(paid_until)
 
 
 # ── Table bootstrap (for local dev / CI) ─────────────────────────────────────

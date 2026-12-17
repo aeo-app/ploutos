@@ -67,7 +67,7 @@ from services.airwallex_service import (
     verify_webhook_signature,
 )
 from services.cognito_service import get_user_country_from_token
-from core import starter_pass
+from core import extra_time, starter_pass
 from services import payment_outcome
 from pydantic import BaseModel
 
@@ -129,9 +129,9 @@ def _activate(record: dict, live: dict | None = None) -> None:
     if not claim_activation(record["PK"], record["SK"]):
         return      # another request (webhook / status poll / renewal job) is already granting this payment's access
     try:
-        current_until = get_user_entitlement(record["user_id"]).get("paid_until") if record.get("is_renewal") else None
+        current_until = get_user_entitlement(record["user_id"]).get("paid_until")
         billing = record.get("billing") or "monthly"
-        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id, current_until, billing), plan=plan_id, currency=record.get("currency"), billing=billing)
+        set_user_paid(user_id=record["user_id"], is_paid=True, paid_until=_compute_paid_until(plan_id, current_until, billing, bool(record.get("is_renewal"))), plan=plan_id, currency=record.get("currency"), billing=billing)
     except Exception:
         release_activation(record["PK"], record["SK"])      # nothing was granted: let the next webhook / poll try again
         raise
@@ -174,20 +174,13 @@ def _remember_saved_card(user_id: str, live: dict) -> None:
     logger.info(f"[payment] saved card {consent_id} for user={user_id} read from the payment ({summary})")
 
 
-def _compute_paid_until(plan_id: str | None = None, current_until: str | None = None, billing: str | None = None) -> str | None:
-    """End of access for a payment. A renewal is counted from the end of the period already paid for (not from now),
-    so charging a little early never shortens the plan."""
+def _compute_paid_until(plan_id: str | None = None, current_until: str | None = None, billing: str | None = None, is_renewal: bool = False) -> str | None:
+    """End of access for a payment. A renewal, and any payment made during the extra time after a plan ended, is counted from
+    the end of the period already paid for (not from now); a new purchase is counted from now."""
     delta = paid_access_delta(plan_id, billing)
     if delta is None:
         return None
-    base = datetime.now(timezone.utc)
-    if current_until:
-        try:
-            cur = datetime.fromisoformat(str(current_until).replace("Z", "+00:00"))
-            base = max(base, cur if cur.tzinfo else cur.replace(tzinfo=timezone.utc))
-        except ValueError:
-            pass
-    return (base + delta).isoformat().replace("+00:00", "Z")
+    return extra_time.iso(extra_time.next_period_end(current_until, delta, is_renewal))
 
 
 @router.get("/api/v1/payment/plans", summary="List available plans (Starter/Growth/Scale)")
@@ -412,12 +405,12 @@ async def payment_status(
     # no plan of their own to report on regardless).
     is_paid = bool(ent.get("is_paid", False))
     paid_until = ent.get("paid_until")
+    in_extra = False
     if is_paid and paid_until:
-        try:
-            is_paid = datetime.fromisoformat(paid_until.replace("Z", "+00:00")) > datetime.now(timezone.utc)
-        except (ValueError, AttributeError):
+        if extra_time.parse_ts(paid_until) is None:
             logger.warning(f"[payment] unparseable paid_until={paid_until!r} for user={user_id} in status check; reporting as expired")
-            is_paid = False
+        is_paid = extra_time.has_access(paid_until)
+        in_extra = extra_time.in_extra_time(paid_until)
 
     if payment:
         # The receipt: only a SUCCEEDED payment ever shows access details.
@@ -442,6 +435,10 @@ async def payment_status(
         # Paid before and no active access now: paid actions are blocked until a plan is bought again.
         "lapsed": bool(sub["lapsed"]),
         "lapse_reason": sub["reason"],
+        # The plan ended and still works for its extra time (is_paid stays true), or that time is over and the account is on the free plan.
+        "extra_time": {"until": extra_time.iso(extra_time.extra_until(paid_until)), "days_left": extra_time.days_left(paid_until)} if in_extra else None,
+        "moved_to_free": bool(sub["moved_to_free"]),
+        "free_since": extra_time.iso(extra_time.extra_until(paid_until)) if sub["moved_to_free"] else None,
         "ever_paid": bool(sub["ever_paid"]),
         "paid_until": paid_until,
         "plan": plan_id,

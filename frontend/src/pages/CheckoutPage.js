@@ -8,6 +8,7 @@ import { AIRWALLEX_ENV } from '../api/config';
 import { PlanCards, PricingSectionHeader, PricingFooter } from '../components/payment/PlanCards';
 import { useCurrencySwitch } from '../components/payment/useCurrencySwitch';
 import { cardSaveOptions } from '../components/payment/PaymentDropIn';
+import { ExtraTimeNotice } from '../components/payment/ExtraTime';
 import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import s from './CheckoutPage.module.css';
 
@@ -236,6 +237,7 @@ export function CheckoutPage() {
         )}
 
         {!loading && stage === 'ready' && intent && <AutoRenewNotice amount={intent.amount} currency={intent.currency} billing={intent.billing} />}
+        {!loading && stage === 'ready' && intent && <ExtraTimeNotice />}
         {!loading && stage === 'ready' && (
           <div ref={containerRef} className={s.dropinContainer} />
         )}

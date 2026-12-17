@@ -6,6 +6,7 @@ import { withTokenExpiry } from '../../api/authApi';
 import { PlanCards, PricingSectionHeader, PricingFooter } from './PlanCards';
 import { PaymentDropIn } from './PaymentDropIn';
 import { StarterPassOffer } from './StarterPass';
+import { ExtraTimeNotice } from './ExtraTime';
 import { useCurrencySwitch } from './useCurrencySwitch';
 import { PaymentReceipt, PaymentFailure, PaymentPending, waitForPaymentOutcome } from './PaymentResult';
 import s from './UnlockModal.module.css';
@@ -134,6 +135,7 @@ export function UnlockModal({
               <span className={s.checkoutPrice}>{intent.amount} {intent.currency} — {intent.plan_name}</span>
               <button type="button" className={s.cancelLink} onClick={backToPlans}>Choose a different plan</button>
             </div>
+            <ExtraTimeNotice />
             <PaymentDropIn
               intent={intent}
               onSuccess={() => pollForConfirmation(intent.payment_intent_id)}

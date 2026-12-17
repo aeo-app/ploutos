@@ -170,19 +170,20 @@ def _customer_country(user_id: str, u: dict) -> str:
 
 @router.get("/users/{user_id}/billing", summary="A customer's plan and payments (read-only)")
 def customer_billing(user_id: str, admin_id: str = Depends(require_admin)):
-    from datetime import datetime, timezone
+    from core import extra_time
+    from core.paywall import subscription_state
     from db.payments_dynamo import get_user_entitlement, list_user_payments
     from services.airwallex_service import PLANS
     ent = get_user_entitlement(user_id)
     plan_id = ent.get("plan")
     is_paid, until = bool(ent.get("is_paid", False)), ent.get("paid_until")
+    in_extra = is_paid and extra_time.in_extra_time(until)
     if is_paid and until:
-        try:
-            is_paid = datetime.fromisoformat(str(until).replace("Z", "+00:00")) > datetime.now(timezone.utc)
-        except ValueError:
-            is_paid = False
+        is_paid = extra_time.has_access(until)
     return {
         "is_paid": is_paid, "paid_until": until, "plan": plan_id,
+        "extra_until": extra_time.iso(extra_time.extra_until(until)) if in_extra else None,
+        "moved_to_free": subscription_state(user_id)["moved_to_free"],
         "plan_name": PLANS.get(plan_id, {}).get("name") if plan_id else None,
         "auto_renew": bool(ent.get("auto_renew", False)), "payment_method_summary": ent.get("payment_method_summary"),
         "renewal_status": ent.get("renewal_status"), "renewal_failure_reason": ent.get("renewal_failure_reason"),

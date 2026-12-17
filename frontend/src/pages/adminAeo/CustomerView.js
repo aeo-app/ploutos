@@ -194,8 +194,8 @@ function BillingView() {
   if (err) return <section className="ae-card"><b>Billing</b><span className="ae-sub">{err}</span></section>;
   if (!b) return <SkeletonCard rows={3} />;
   const rows = [
-    ['Status', b.is_paid ? 'Active' : (b.plan ? 'Expired' : 'Free plan')],
-    ['Plan', b.plan_name || (b.is_paid ? b.plan : 'Free')],
+    ['Status', b.extra_until ? `Ended, works until ${fmtDay(b.extra_until)}` : b.is_paid ? 'Active' : b.moved_to_free ? 'Moved to Free plan' : (b.plan ? 'Expired' : 'Free plan')],
+    ['Plan', b.moved_to_free ? `Free (was ${b.plan_name || b.plan})` : b.plan_name || (b.is_paid ? b.plan : 'Free')],
     ['Paid until', b.plan ? fmtDay(b.paid_until) : '—'],
     ['Automatic renewal', b.plan ? (b.auto_renew ? 'On' : 'Off') : '—'],
     ['Payment method', b.payment_method_summary || '—'],

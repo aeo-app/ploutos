@@ -23,6 +23,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from core import extra_time
 from core.security import require_admin
 from db import is_admin as db_is_admin
 from db import get_user_entitlement, is_user_paid
@@ -95,7 +96,8 @@ def _to_blog_detail(analysis_id: str, user_id: str, item: Optional[dict]) -> Adm
 
 # ── Users ────────────────────────────────────────────────────────────────────
 def _renewal_fields(entitlement: dict, active_paid: bool) -> dict:
-    """Next payment = the date the plan is paid until (paid users only)."""
+    """Next payment = the date the plan is paid until (paid users only; a plan in its extra time has no date ahead)."""
+    active_paid = active_paid and not extra_time.in_extra_time(entitlement.get("paid_until"))
     auto = bool(active_paid and entitlement.get("auto_renew") and entitlement.get("payment_consent_id"))
     return {"auto_renew": auto, "next_payment_date": entitlement.get("paid_until") if active_paid else None}
 

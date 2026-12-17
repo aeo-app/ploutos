@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from core.paywall import payment_required, raise_if_lapsed
+from core.paywall import payment_required, raise_if_lapsed, subscription_state
 from core import starter_pass
 from core.plan_limits import plan_id_of, reel_rule, weekly_limits
 from db.dynamo import get_aeo_content, get_aeo_state, save_aeo_content
@@ -152,6 +152,8 @@ def _check(user_id: str, day_date: str, acting: bool, field: str, limit_idx: int
     nxt = week_start(user_id, week) + timedelta(days=7)
     if iso and iso in made:
         if field == "dates":
+            if subscription_state(user_id)["moved_to_free"] and not starter_pass.active_pass(user_id):
+                raise payment_required(user_id, "Posters and reels are created on paid plans. Choose a plan to create them.")
             return      # this day's poster slot is already paid for: an empty poster (another platform, or an image the customer removed) can still get its image
         raise HTTPException(status_code=409, detail=f"This {noun} is already created for this week. Your next generation will be available on {_fmt(nxt)}.")
     if count >= limit:

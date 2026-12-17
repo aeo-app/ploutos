@@ -19,7 +19,7 @@ const CHECK = (
  * a selected-plan indicator (mid-checkout), a current-plan badge
  * (already subscribed), and a disabled button (checkout in progress).
  */
-export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan', defaultBilling = 'monthly', currencySwitch }) {
+export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disabled, ctaLabel = 'Choose plan', currentLabel = '✓ Current plan', currentCtaLabel = 'Current plan', defaultBilling = 'monthly', currencySwitch }) {
   const [billing, setBilling] = useState(defaultBilling === 'yearly' ? 'yearly' : 'monthly');
   if (!plans || plans.length === 0) return null;
   const switching = !!currencySwitch?.switching;
@@ -83,7 +83,7 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
                 </div>
               )}
 
-              {isCurrent && <span className="aeo-pricing__current">✓ Current plan</span>}
+              {isCurrent && <span className="aeo-pricing__current">{currentLabel}</span>}
 
               {plan.ranking_prompts != null && (
                 <div className="aeo-pricing__prompts">
@@ -102,7 +102,7 @@ export function PlanCards({ plans, selectedPlanId, currentPlanId, onSelect, disa
                 className={'aeo-pricing__cta' + (plan.highlight ? ' aeo-pricing__cta--primary' : '')}
                 onClick={() => onSelect?.(plan.plan_id, billing, plan.currency)}
               >
-                {isCurrent ? 'Current plan' : ctaLabel}
+                {isCurrent ? currentCtaLabel : ctaLabel}
               </button>
             </div>
           );
