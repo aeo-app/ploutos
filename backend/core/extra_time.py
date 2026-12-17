@@ -17,7 +17,7 @@ def parse_ts(ts) -> Optional[datetime]:
 # After a paid period ends, the customer keeps the same plan for this many days, then moves to the free plan. 0 = off.
 EXTRA_DAYS = float(os.getenv("PLAN_EXTRA_DAYS", "14"))
 # Plans that ended before this date (UTC) get neither: they stay locked until a plan is bought. Set it to the go-live date.
-EXTRA_FROM = parse_ts(os.getenv("PLAN_EXTRA_FROM", "2026-12-17")) or datetime(2026, 12, 17, tzinfo=timezone.utc)
+EXTRA_FROM = parse_ts(os.getenv("PLAN_EXTRA_FROM", "2026-12-18")) or datetime(2026, 12, 18, tzinfo=timezone.utc)
 
 
 def _now(now: Optional[datetime]) -> datetime:
