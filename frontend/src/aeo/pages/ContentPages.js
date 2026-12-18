@@ -587,7 +587,7 @@ function CalendarBlock({ t }) {
   };
   const needBrand = () => {
     if (brandKit.complete) return false;
-    toast({ type: 'info', message: 'Add your logo and contact phone number in the Brand kit on your Dashboard first — it is used everywhere.' });
+    toast({ type: 'info', message: 'Add your logo in the Brand kit on your Dashboard first — it is used everywhere.' });
     if (brandRef.current) brandRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return true;
   };
@@ -608,7 +608,7 @@ function CalendarBlock({ t }) {
       const res = await canvaApi.generatePoster({
         day_date: `aeo-${isoDate(p.d)}-${p.c.id}`, post_number: 1,
         visual_suggestion: brief || visualOf(p.post, brand),
-        caption: p.post.text.slice(0, 500), cta: p.post.cta || '', ...bizPayload(), ...mediaPayload(mediaOpts[p.k]), ...posterLines(p),
+        caption: p.post.text.slice(0, 500), cta: p.post.cta || '', ...bizPayload(), market: state.request.market || '', ...mediaPayload(mediaOpts[p.k]), ...posterLines(p),
       });
       if (res?.poster_image_url) { setPostState(p.k, { img: res.poster_image_url, v: (p.st.v || 0) + 1 }); return res.poster_image_url; }
       else if (!quiet) toast({ type: 'error', message: 'The image service returned no image. Please try again.' });

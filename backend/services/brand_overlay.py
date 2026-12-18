@@ -472,6 +472,8 @@ def footer_lines(brand: dict, mode: int) -> list[tuple[str, str]]:
     addr = str(brand.get("address") or "").strip()
     items["address"] = addr if 0 < len(addr) <= 64 else ""
     tag, order = _FOOTER_TEXT[mode % len(_FOOTER_TEXT)]
+    if tag == 0 and not items["phone"]:
+        tag = 3     # "Call us today" makes no sense without a phone number: "Get in touch" instead
     out: list[tuple[str, str]] = []
     if tag is not None:
         out.append((_TAGS[tag], "tag"))

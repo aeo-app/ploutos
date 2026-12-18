@@ -413,7 +413,7 @@ def _attach_image(user_id: str, key: str, url: str) -> dict:
 def generate_image(user_id: str, req: GenImageRequest, admin_id: str = Depends(require_admin)):
     if not _KEY_RE.match(req.key):
         raise HTTPException(status_code=422, detail="Bad key")
-    # The customer's logo + contact number are required and are printed on every generated image.
+    # The customer's logo is required and is printed on every generated image (with the phone number when there is one).
     brand, logo_bytes = brand_svc.require_brand(user_id)
     biz = _business(user_id)
     brief = brand_svc.build_photo_prompt(req.brand or biz["company_name"], biz["industry"], brand, req.visual, (get_aeo_state(user_id).get("calendar_keywords") or []))

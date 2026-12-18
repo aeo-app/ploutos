@@ -33,7 +33,7 @@ function PostEditor({ siblings, userId, brand, brandOk, site, connState, prompt,
   const vid = st.vid;
   const needBrand = () => {
     if (brandOk) return false;
-    toast({ type: 'info', message: 'This customer has not added their logo and contact phone number yet. Images and Shorts need them — they are printed on every one.' });
+    toast({ type: 'info', message: 'This customer has not added their logo yet. Images and Shorts need it — it is printed on every one.' });
     return true;
   };
   const genShort = async () => {
@@ -490,7 +490,7 @@ export function AdminAeoCalendarPage({ selectedUser, onSelectUser }) {
               <ViewTabs value={view} onChange={pick} />
               {view === 'customer' && <CustomerView ws={ws}><CalendarAeoPage /></CustomerView>}
               {view === 'team' && <>
-              {ws.brand_complete === false && <div className={s.banner}>This customer has not added their <b>logo and contact phone number</b> yet (Company Profile / Social Media Calendar → Brand kit). Images and Shorts can't be created until they do, because both are printed on every one.</div>}
+              {ws.brand_complete === false && <div className={s.banner}>This customer has not added their <b>logo</b> yet (Company Profile / Social Media Calendar → Brand kit). Images and Shorts can't be created until they do, because it is printed on every one.</div>}
               <NewCalendar ws={ws} userId={ws.user.user_id} has={has} onCreated={() => { reload(); setTick(t => t + 1); }} />
               {has && <PromptCalendar key={active} ws={ws} setWs={setWs} prompt={active} reload={() => { reload(); setTick(t => t + 1); }} />}
               </>}

@@ -811,7 +811,7 @@ def get_brand_kit(user_id: str = Depends(get_current_user_id)):
 
 
 class BrandUpdate(BaseModel):
-    phone: str = Field(..., max_length=40)
+    phone: str = Field(default="", max_length=40)              # optional; an empty one removes the saved number
     email: str = Field(default="", max_length=120)
     website: str = Field(default="", max_length=140)
     address: str = Field(default="", max_length=200)
@@ -822,7 +822,7 @@ class BrandUpdate(BaseModel):
 def put_brand_kit(req: BrandUpdate, user_id: str = Depends(get_current_user_id)):
     try:
         fields = dict(
-            phone=brand_svc.clean_phone(req.phone), email=brand_svc.clean_email(req.email),
+            phone=brand_svc.clean_phone(req.phone) if req.phone.strip() else "", email=brand_svc.clean_email(req.email),
             website=brand_svc.clean_website(req.website), address=" ".join(req.address.split())[:200],
         )
     except ValueError as e:
@@ -1025,7 +1025,7 @@ def start_short(req: ShortRequest, background: BackgroundTasks, user_id: str = D
         load_photos(params.get("photo_urls"), user_id)
     except PhotoError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    job_id = short_jobs.start_job(user_id, params)          # 422 when the logo / phone number are missing
+    job_id = short_jobs.start_job(user_id, params)          # 422 when the logo is missing
     on_done = (lambda _done: poster_weeks.record_reel(user_id, req.day_date, acting)) if calendar_reel else None
     background.add_task(short_jobs.run_job, user_id, job_id, params, on_done)
     return {"job_id": job_id, "status": "running"}

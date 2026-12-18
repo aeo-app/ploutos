@@ -2,9 +2,10 @@
 services/brand_service.py — the customer's Brand kit (logo + contact details)
 ================================================================================
 Stored inside the customer's AEO state under "brand" (server-owned: the generic
-PUT /aeo/state cannot overwrite it). A logo and a contact phone number are
-REQUIRED before any image or video is generated; the logo, phone, email and
-website are then printed on every generated image/Short (see brand_overlay.py).
+PUT /aeo/state cannot overwrite it). A logo is REQUIRED before any image or
+video is generated; the phone number is optional. The logo and whichever of the
+phone, email and website are on file are printed on every generated image/Short
+(see brand_overlay.py).
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ BRAND_FIELDS = ("logo_url", "phone", "email", "website", "address", "about", "bu
 _PHONE_OK = re.compile(r"^\+?[0-9][0-9 ()./\-]{5,28}$")
 _EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
-MISSING_MESSAGE = "Add your company logo and a contact phone number first — they are printed on every image and Short we create."
+MISSING_MESSAGE = "Add your company logo first — it is printed on every image and Short we create."
 
 
 def get_brand(user_id: str) -> dict:
@@ -33,12 +34,8 @@ def get_brand(user_id: str) -> dict:
 
 
 def missing_fields(brand: dict) -> list[str]:
-    out = []
-    if not brand.get("logo_url"):
-        out.append("logo")
-    if not str(brand.get("phone") or "").strip():
-        out.append("phone")
-    return out
+    # The phone number is optional: without one, images show the website or email instead.
+    return [] if brand.get("logo_url") else ["logo"]
 
 
 def save_brand(user_id: str, **fields) -> dict:
