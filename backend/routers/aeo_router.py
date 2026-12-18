@@ -271,6 +271,12 @@ def _pass_only(user_id: str) -> bool:
     return bool(starter_pass.active_pass(user_id))
 
 
+def _check_rewrite(user_id: str, refresh: bool, acting: bool) -> None:
+    """An account that moved to the free plan keeps its saved work, but writing it again is a paid action."""
+    if refresh and not acting and subscription_state(user_id)["moved_to_free"] and not _pass_only(user_id):
+        raise payment_required(user_id, "Rewriting your saved work is part of a paid plan.")
+
+
 def _paid_or_pass(user_id: str, kind: str, message: str):
     """Allow a new generation for a subscriber, or for a Starter Pass with a unit left (returns the unit to spend once it is made)."""
     if is_user_paid(user_id):
@@ -297,11 +303,18 @@ def _strategy_limited(user_id: str, prompt: str) -> bool:
     return True
 
 
+def _kept_from_plan(user_id: str, kind: str, key: str) -> bool:
+    """Full content made on a plan stays open once the account has moved to the free plan."""
+    return subscription_state(user_id)["moved_to_free"] and bool(get_aeo_content(user_id, kind, key))
+
+
 @router.post("/strategy", response_model=AeoStrategyResponse, summary="Strategy and blog topics for one prompt")
 def strategy(req: AeoStrategyRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     # Free accounts get a trimmed preview (cheaper to generate); paid accounts get everything.
     _enforce_domain(user_id, req.url, req.company_name)
     limited = _strategy_limited(user_id, req.prompt)
+    if limited and not acting and not req.refresh and _kept_from_plan(user_id, "strategy", req.prompt):
+        limited = False
     if limited and not acting:
         # Someone who paid before and has lapsed can still open what a free account would see, but a new
         # generation (or a refresh) is a paid action.
@@ -325,6 +338,8 @@ def seo_strategy(req: AeoSeoStrategyRequest, user_id: str = Depends(get_current_
     _enforce_domain(user_id, req.url, req.company_name)
     limited = not starter_pass.full_access(user_id)
     key = req.keyword.strip().lower()
+    if limited and not acting and not req.refresh and _kept_from_plan(user_id, "seo", key):
+        limited = False
     if limited and not acting:
         if req.refresh or not get_aeo_content(user_id, "seo", key + "|free"):
             raise_if_lapsed(user_id)
@@ -352,8 +367,9 @@ def seo_strategy_saved(keyword: str = Query(..., min_length=2, max_length=120), 
 
 
 @router.post("/seo-content", response_model=AeoSeoContentResponse, summary="Write one keyword-focused page or article from the SEO strategy")
-def seo_content(req: AeoSeoContentRequest, user_id: str = Depends(get_current_user_id)):
+def seo_content(req: AeoSeoContentRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     _enforce_domain(user_id, req.url, req.company_name)
+    _check_rewrite(user_id, req.refresh, acting)
     key = f"{req.keyword.strip().lower()}|{req.title.strip()}"
     # Reading a page that was already written is free; writing a new one is a paid action (same as blog drafts).
     spend = None if get_aeo_content(user_id, "seocontent", key) else _paid_or_pass(user_id, "page", "Writing the full page is part of a paid plan.")
@@ -367,9 +383,10 @@ def seo_content(req: AeoSeoContentRequest, user_id: str = Depends(get_current_us
 
 
 @router.post("/seo-page", summary="Write a keyword-focused SEO page as a designed website page")
-def seo_page(req: AeoSeoPageRequest, user_id: str = Depends(get_current_user_id)):
+def seo_page(req: AeoSeoPageRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     from services.aeo_service import generate_seo_page_asset, seo_page_template, seo_page_cache_key
     _enforce_domain(user_id, req.url, req.company_name)
+    _check_rewrite(user_id, req.refresh, acting)
     tid = seo_page_template(req.template, req.format)
     key = seo_page_cache_key(req.keyword, tid, req.title)
     # Reading a page that was already written is free; writing a new one is a paid action.
@@ -423,6 +440,7 @@ def blog_allowance_view(user_id: str = Depends(get_current_user_id), acting: boo
 @router.post("/blog-draft", response_model=AeoBlogDraftResponse, summary="Draft one blog topic")
 def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     _enforce_domain(user_id, req.url, req.company_name)
+    _check_rewrite(user_id, req.refresh, acting)
     key = f"{req.prompt}|{req.title}"
     saved = get_aeo_content(user_id, "blog", key)
     if req.only_saved and not saved:
@@ -451,9 +469,10 @@ def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user
 
 
 @router.post("/strategy/page", summary="Write a full website page from the template the customer picked")
-def strategy_page(req: AeoPillarAssetRequest, user_id: str = Depends(get_current_user_id)):
+def strategy_page(req: AeoPillarAssetRequest, user_id: str = Depends(get_current_user_id), acting: bool = Depends(_acting_admin)):
     from services.aeo_service import generate_aeo_pillar_asset, resolve_template, page_cache_key, PAGE_TEMPLATES
     _enforce_domain(user_id, req.url, req.company_name)
+    _check_rewrite(user_id, req.refresh, acting)
     tid = resolve_template(req.template) or resolve_template(req.pillar_type)
     if not tid:
         raise HTTPException(status_code=422, detail=f"Choose one of the page templates: {', '.join(PAGE_TEMPLATES)}.")

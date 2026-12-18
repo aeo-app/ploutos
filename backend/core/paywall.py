@@ -8,6 +8,8 @@ They get HTTP 402 with `code: "subscription_required"`; the app answers by showi
 the payment is confirmed it repeats the action the person asked for.
 
 Never-paid (free) customers are NOT affected by anything in this file — they keep the existing free-plan rules.
+A plan that ends keeps working for its extra time and then moves to the free plan (core/extra_time.py), so such a customer
+follows the free-plan rules too. Only plans that ended before that rule went live are "lapsed" and locked as described above.
 Admins, and admins working inside a customer's account, are never blocked.
 """
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException
 
+from core import extra_time
 from core.security import get_current_user_id, get_real_user_id
 
 logger = logging.getLogger(__name__)
@@ -63,14 +66,14 @@ def _ever_paid(user_id: str, ent: dict) -> bool:
 
 def subscription_state(user_id: str) -> dict:
     """
-    {"ever_paid", "active", "lapsed", "reason"} for one account.
-    lapsed = paid before, and has no active paid access now.
+    {"ever_paid", "active", "lapsed", "reason", "moved_to_free"} for one account.
+    lapsed = paid before, has no active paid access now, and was not moved to the free plan.
     """
     from db import is_user_paid
     from db.dynamo import is_admin
     from db.payments_dynamo import get_user_entitlement
 
-    out = {"ever_paid": False, "active": False, "lapsed": False, "reason": None}
+    out = {"ever_paid": False, "active": False, "lapsed": False, "reason": None, "moved_to_free": False}
     try:
         if is_admin(user_id):
             out.update(active=True)
@@ -80,6 +83,9 @@ def subscription_state(user_id: str) -> dict:
             out.update(ever_paid=True, active=True)
             return out
         if not _ever_paid(user_id, ent):
+            return out
+        if extra_time.extra_time_over(ent.get("paid_until")):
+            out.update(ever_paid=True, moved_to_free=True)
             return out
         if str(ent.get("renewal_status") or "").lower() == "failed":
             reason = "renewal_failed"

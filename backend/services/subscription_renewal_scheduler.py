@@ -18,9 +18,9 @@ real, visible discrepancy for the customer.
 
 A failed renewal charge does NOT immediately revoke access — paid_until
 keeps counting down on its own, and this job simply retries on every
-subsequent run until it either succeeds or paid_until actually passes (at
-which point is_user_paid() naturally starts returning False on its own,
-same as it always has for anyone who never renews at all). This avoids
+subsequent run until it either succeeds or RENEWAL_GRACE_DAYS have gone by
+since paid_until. Access itself ends on its own after the extra time every
+ended plan gets (see core/extra_time.py), renewed or not. This avoids
 yanking access over a single transient card decline.
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 from db import (list_user_payments, get_user_entitlement, claim_activation, release_activation, list_users_due_for_renewal, save_payment_intent, set_payment_details, set_renewal_status, set_user_paid,
                 update_payment_intent_status)
+from core import extra_time
 from db.dynamo import _pk
 from services.airwallex_service import get_payment_intent as awx_get_payment_intent
 from services import payment_outcome
@@ -59,13 +60,8 @@ def _compute_next_paid_until(plan_id: str | None = None, current_paid_until: str
     """The new end of access after a renewal. Counted from the END of the period just paid for (not from "now"):
     the job charges up to RENEWAL_WINDOW_HOURS early, and counting from now would give away that time on every cycle
     and make the renewal date creep earlier each month."""
-    base = datetime.now(timezone.utc)
-    current = _parse(current_paid_until)
-    if current is not None:
-        if current.tzinfo is None:
-            current = current.replace(tzinfo=timezone.utc)
-        base = max(base, current)
-    return (base + (paid_access_delta(plan_id, billing) or timedelta(days=PAID_ACCESS_DAYS))).isoformat().replace("+00:00", "Z")
+    length = paid_access_delta(plan_id, billing) or timedelta(days=PAID_ACCESS_DAYS)
+    return extra_time.iso(extra_time.next_period_end(current_paid_until, length, is_renewal=True))
 
 
 def _set_status(intent_id: str, status: str) -> None:

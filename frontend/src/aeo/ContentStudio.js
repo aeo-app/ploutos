@@ -22,7 +22,8 @@ function allowanceText(a) {
   if (a.period === 'month') {
     return `${name}: content for ${plural(a.limit, 'prompt')} a month · ${a.used} of ${a.limit} used this month${a.resets_on ? ` · resets ${fmtDay(a.resets_on)}` : ''}`;
   }
-  return `${name}: content for ${plural(a.limit, 'prompt')} · ${a.used} of ${a.limit} used`;
+  // Someone who moved here from a bigger plan has already made more than this one includes.
+  return `${name}: content for ${plural(a.limit, 'prompt')} · ${Math.min(a.used, a.limit)} of ${a.limit} used`;
 }
 
 function leftText(a) {

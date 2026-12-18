@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { usePayment } from '../../context/PaymentContext';
 import { openPaywall, LAPSE_TEXT } from '../../utils/paywall';
 import { UnlockModal } from '../payment/UnlockModal';
+import { PlanEndedBanner } from '../payment/ExtraTime';
 import { StarterPassStatus, usePassPrice } from '../payment/StarterPass';
 import { PagePickerModal } from '../canva/PagePickerModal';
 import { Icon } from '../../aeo/Icon';
@@ -332,6 +333,7 @@ export function AppShell({ children, profile, onEnterAdminView }) {
             <button type="button" className="ae-btn sm" onClick={() => openPaywall({ reason: lapseReason })}>Choose a plan</button>
           </div>
         )}
+        {!isActingAs() && <PlanEndedBanner />}
         {disconnectedPlatforms.length > 0 && !bannerDismissed && (
           <div className="ae-banner">
             <span>

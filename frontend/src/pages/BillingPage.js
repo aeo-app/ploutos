@@ -9,6 +9,7 @@ import { PaymentDropIn } from '../components/payment/PaymentDropIn';
 import { PaymentReceipt, PaymentFailure, PaymentPending, AutoRenewNotice, waitForPaymentOutcome } from '../components/payment/PaymentResult';
 import { PaymentDetailsModal } from '../components/payment/PaymentDetails';
 import { StarterPassOffer, StarterPassStatus } from '../components/payment/StarterPass';
+import { ExtraTimeNotice, daysLeftText, renewFromText } from '../components/payment/ExtraTime';
 import { Card, Badge, SectionHeader, DataTable, SkeletonCard, ErrorCard } from '../components/ui/UI';
 import s from './BillingPage.module.css';
 
@@ -23,7 +24,7 @@ function formatDate(iso) {
 
 export function BillingPage() {
   const {
-    isPaid, paidUntil, plan, planName, billing, refresh,
+    isPaid, paidUntil, extraTime, movedToFree, freeSince, plan, planName, billing, refresh,
     autoRenew, paymentMethodSummary, renewalStatus, renewalFailureReason,
   } = usePayment();
   const { goScreen, logout } = useAuth();
@@ -134,7 +135,24 @@ export function BillingPage() {
       <div className={s.summary}>
         <Card className={s.summaryCard}>
           <span className={s.label}>Your plan</span>
-          {isPaid ? (
+          {extraTime ? (
+            <>
+              <div className={s.planLine}>
+                <span className={s.planName}>{currentName}</span>
+                <Badge variant="warning">{daysLeftText(extraTime.days_left)}</Badge>
+              </div>
+              <span className={s.statusText}>
+                Your plan ended on {formatDate(paidUntil)}. You can keep using it until {formatDate(extraTime.until)}, then your account moves to the Free plan. {renewFromText(paidUntil)}
+              </span>
+            </>
+          ) : movedToFree ? (
+            <>
+              <div className={s.planLine}><span className={s.planName}>Free plan</span></div>
+              <span className={s.statusText}>
+                Your {planName || plan || 'previous'} plan ended on {formatDate(paidUntil)} and your account moved to the Free plan on {formatDate(freeSince)}. Your saved work is still here. Pick a plan below to get all the features back.
+              </span>
+            </>
+          ) : isPaid ? (
             <>
               <div className={s.planLine}>
                 <span className={s.planName}>{currentName}</span>
@@ -168,7 +186,11 @@ export function BillingPage() {
                 <div className={s.renewalFailedTitle}>Last auto-renewal attempt failed</div>
                 <div className={s.renewalFailedReason}>{renewalFailureReason || 'Your payment method was declined.'}</div>
                 <div className={s.renewalFailedNote}>
-                  {paidUntil && new Date(paidUntil) > new Date()
+                  {extraTime
+                    ? `You can keep using your plan until ${formatDate(extraTime.until)}. Pick your plan below and pay again to renew it.`
+                    : movedToFree
+                    ? 'Your account is now on the Free plan. Pick a plan below to renew.'
+                    : paidUntil && new Date(paidUntil) > new Date()
                     ? "Your access is still active — we'll automatically retry before your plan expires. You can also update your payment method by starting a new checkout below."
                     : 'Your access has lapsed. Pick a plan below to renew.'}
                 </div>
@@ -186,7 +208,9 @@ export function BillingPage() {
             </div>
           ) : (
             <span className={s.statusText}>
-              {isPaid
+              {extraTime
+                ? 'No card is saved, so your plan did not renew by itself. Choose a plan below and keep “Save my card for future payments” ticked to turn on automatic renewal.'
+                : isPaid
                 ? `No card is saved, so this plan will not renew by itself${paidUntil ? ` — it ends on ${formatDate(paidUntil)}` : ''}. Choose a plan below and keep “Save my card for future payments” ticked to turn on automatic renewal.`
                 : 'No saved payment method yet.'}
             </span>
@@ -211,7 +235,9 @@ export function BillingPage() {
           <div className={s.plans}>
             <PlanCards
               plans={catalog.plans}
-              currentPlanId={plan}
+              currentPlanId={movedToFree ? null : plan}
+              currentLabel={extraTime ? 'Your plan' : undefined}
+              currentCtaLabel={extraTime ? 'Renew this plan' : undefined}
               defaultBilling={isPaid ? billing : 'monthly'}
               selectedPlanId={checkoutIntent?.plan_id}
               onSelect={selectPlan}
@@ -244,6 +270,7 @@ export function BillingPage() {
                   <button type="button" className={s.cancelLink} onClick={cancelCheckout}>Cancel</button>
                 </div>
                 <AutoRenewNotice amount={checkoutIntent.amount} currency={checkoutIntent.currency} billing={checkoutIntent.billing} />
+                <ExtraTimeNotice />
                 <PaymentDropIn
                   intent={checkoutIntent}
                   onSuccess={() => pollForConfirmation(checkoutIntent.payment_intent_id)}
