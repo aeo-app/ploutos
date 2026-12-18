@@ -10,6 +10,8 @@ import { BLOG_TAG, hkey } from './utils';
 
 const keyOf = (p) => String(p || '').trim().toLowerCase();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** The lengths a customer can choose: the blog is written to be at least this many words. */
+export const BLOG_LENGTHS = [1000, 1500, 1500, 2000, 2500, 3000, 3500];
 const readMins = (words) => Math.max(1, Math.ceil((words || 1000) / 230));
 const draftKey = (prompt, title) => `${prompt}|${title}`;
 const PLAN_NAME = { starter: 'Starter', growth: 'Growth', scale: 'Scale', agency: 'Agency' };
@@ -41,7 +43,7 @@ function topicsFor(prompt, data, saved, team) {
     const st = saved.blog_state[k] || {};
     const origin = st.team === 'verified' ? 'verified' : st.team === 'edited' ? 'edited' : st.pending ? 'pending'
       : st.drafted ? 'ai' : byTeam.get(keyOf(b.title)) || 'idea';
-    return { ...b, words: b.words || 1000, k, origin, written: origin !== 'idea', approved: !!st.approved };
+    return { ...b, words: (st.drafted && st.words) || b.words || 1000, k, origin, written: origin !== 'idea', approved: !!st.approved };
   });
 }
 
@@ -232,6 +234,8 @@ function BlogDoc({ b, draft, prompt, onSave, onApprove, onRequest }) {
 /* ── A topic that has no blog yet ── */
 function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
   const { requirePayment } = useApp();
+  const [len, setLen] = useState(() => BLOG_LENGTHS.reduce((best, n) => (Math.abs(n - (b.words || 1200)) < Math.abs(best - (b.words || 1200)) ? n : best), 1200));
+  useEffect(() => { setLen(BLOG_LENGTHS.reduce((best, n) => (Math.abs(n - (b.words || 1200)) < Math.abs(best - (b.words || 1200)) ? n : best), 1200)); }, [b.k]); // eslint-disable-line
   if (busy) return <Working title={`Writing “${b.title}”`} text="A complete, ready-to-publish blog. This takes about a minute." />;
   // Subscribers get a set number of blogs a week or a month, by plan; every new blog uses one.
   const full = !!allow && !allow.can_write_new;
@@ -239,7 +243,7 @@ function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
     <div className="ae-bs-write" data-testid="blog-write">
       <span className="ae-bs-type">{b.type}</span>
       <h2>{b.title}</h2>
-      <span className="ae-bs-meta">About {b.words.toLocaleString()} words · {readMins(b.words)} min read</span>
+      <span className="ae-bs-meta">At least {len.toLocaleString()} words · {readMins(len)} min read</span>
       <p>We write the complete blog for this topic, ready to publish: an opening that answers “{prompt}”, clear sections and a closing call to action, using what your website says about you.</p>
       {limited ? (
         <div className="ae-cs-lock">
@@ -254,8 +258,14 @@ function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
           {allow.plan === 'starter' && <button type="button" className="ae-btn primary" onClick={() => requirePayment('aeoBlog')}>See plans</button>}
         </div>
       ) : (
-        <div className="ae-bs-tools">
-          <button type="button" className="ae-btn primary" onClick={onWrite} data-testid="write-blog">Write this blog</button>
+        <div className="ae-bs-tools" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="ae-note">Minimum length</span>
+            <select className="ae-input" style={{ width: 'auto' }} value={len} onChange={e => setLen(Number(e.target.value))} aria-label="Minimum blog length in words" data-testid="blog-length">
+              {BLOG_LENGTHS.map(n => <option key={n} value={n}>{n.toLocaleString()} words (about {readMins(n)} min read)</option>)}
+            </select>
+          </label>
+          <button type="button" className="ae-btn primary" onClick={() => onWrite(len)} data-testid="write-blog">Write this blog</button>
           {allow && <span className="ae-note">{`This uses 1 of your ${allow.limit} blogs for this ${allow.period || 'month'} (${allow.used} written, ${allow.left} left).`}</span>}
         </div>
       )}
@@ -328,10 +338,11 @@ export function BlogStudio({ t }) {
     const d = await loadStrategy(prompt, !!data);   // saved topics come back free; a saved result without topics is made again
     if (d) setBlogState(hkey('gen', 'strategy', prompt), { drafted: true });
   };
-  const write = async (b) => {
+  const write = async (b, len) => {
     if (data?.limited) return null;
-    const d = await loadBlogDraft(prompt, b);
-    if (d) { setBlogState(b.k, { drafted: true }); loadAllow(); }
+    const words = len || b.words || 1200;
+    const d = await loadBlogDraft(prompt, { ...b, words });
+    if (d) { setBlogState(b.k, { drafted: true, words }); loadAllow(); }
     return d;
   };
   const pickTopic = (b) => {
@@ -407,7 +418,7 @@ export function BlogStudio({ t }) {
                         </div>
                       </div>
                     ) : <Working title="Opening your blog" text="One moment…" />)
-                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={() => write(sel)} allow={allow} />)}
+                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={(len) => write(sel, len)} allow={allow} />)}
               </div>
             </div>
           </>

@@ -838,35 +838,83 @@ Write 4 to 6 sections and 5 to 7 FAQs."""
     return AeoPromptContent(**fields)
 
 
+_BLOG_VOICE = """HOW TO WRITE (this matters more than anything else):
+- Write like a knowledgeable person talking to one reader over a coffee, not like a brochure and not like a template. Warm, direct, plain words. Say "you" and "we".
+- Use contractions (we're, don't, it's). Vary the rhythm: some sentences long and winding, some short. Now and then a one-line paragraph. An honest question or an aside is fine.
+- Be specific: describe real situations, small details, what a customer actually runs into, what we'd do and why. Prefer a concrete example to a general claim.
+- Headings sound like something a person would say ("What this really costs", "Before you call anyone"), not a formula. No "Why X Matters", no "The Ultimate Guide", no "Key Takeaways", no colon-subtitle headings, no numbering.
+- Paragraphs of different lengths (2 to 6 sentences). No bullet points, no bold, no lists, no markdown of any kind.
+- Never use these stock phrases or anything like them: "In today's fast-paced world", "In the ever-evolving", "landscape", "delve", "dive into", "unlock", "elevate", "seamless", "game-changer", "navigate the complexities", "Whether you're", "look no further", "when it comes to", "it's important to note", "at the end of the day", "In conclusion", "To sum up", "Moreover", "Furthermore", "Additionally", "tapestry", "testament", "realm", "cutting-edge", "state-of-the-art", "holistic", "robust", "leverage".
+- Do not use em dashes. Do not open or close with a summary of what you just said. Do not repeat the title as the first line.
+- Do not end with a heading called Conclusion. Finish the way a person would: a last honest thought and one clear, low-pressure next step (call, visit, ask for a quote, whatever fits this business)."""
+
+
+def _blog_words(d: dict) -> int:
+    n = len(str(d.get("intro", "")).split())
+    return n + sum(len(str(s.get("h", "")).split()) + len(str(s.get("p", "")).split()) for s in (d.get("sections") or []) if isinstance(s, dict))
+
+
+def _humanise(text: str) -> str:
+    """Last tidy-up of the model's text: no em dashes, no stray markdown, no doubled spaces."""
+    t = str(text or "")
+    t = re.sub(r"\s*[\u2014\u2013]\s*", ", ", t)
+    t = re.sub(r"[*_`#]{1,3}", "", t)
+    t = re.sub(r"(?m)^\s*[-•]\s+", "", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    return t.strip()
+
+
 def generate_aeo_blog_draft(
     req: AeoBlogDraftRequest, usage_tracker: TokenUsageTracker | None = None,
 ) -> AeoBlogDraftResponse:
+    words = int(req.words)
+    n_sec = max(3, min(9, round(words / 260)))
     prompt = f"""
 Company: {req.company_name}   Website: {req.url}   Market: {req.market}   Industry: {req.industry}
 {_site_block(req.url, req.company_name)}
 Target AI prompt: "{req.prompt}"
 Blog type: {req.type}
 Title: "{req.title}"
-Target length: about {req.words} words in total.
+Length: AT LEAST {words} words in total (intro and all sections together). Going a little over is fine; falling short is not.
 
-Write the COMPLETE blog post, ready to publish as it stands, so an AI engine could quote it: lead with the direct answer, then
-supporting sections that fully cover the topic, and finish with a short closing section that tells the reader what to do next.
+Write the COMPLETE blog post, ready to publish as it stands. Answer the reader's question early and plainly (so an AI engine
+could quote it too), then go deeper the way a good, experienced person in this business would explain it, and end with a natural
+next step.
+{_BLOG_VOICE}
+
 Return ONE JSON object with EXACTLY these keys:
 {{
-  "intro": "opening paragraph (the direct answer first, 3-5 sentences)",
-  "sections": [ {{"h": "section heading", "p": "section body, plain text paragraphs separated by \\n\\n (each section 120-220 words)"}} ]  // 5 to 7 sections, the last one is the conclusion with a clear call to action
+  "intro": "the opening, 2 or 3 short paragraphs separated by \\n\\n; it gets to the point straight away",
+  "sections": [ {{"h": "a natural, conversational heading", "p": "the section, plain paragraphs separated by \\n\\n"}} ]  // about {n_sec} sections of different lengths; the last one is the closing, with a heading that is not 'Conclusion'
 }}
-Rules: plain text only (no markdown). Reach the target length. Everything must be finished prose: no placeholders, no brackets, no
-"insert", "add your" or "TBD". Do NOT invent client names, quotes, prices, statistics or review counts: instead of a number, explain
-the point in words. Speak as {req.company_name}, using what its website really says about its services, location and approach."""
-    raw = _converse(_SYSTEM, prompt, max_tokens=7000, usage_tracker=usage_tracker)
+Everything must be finished prose: no placeholders, no brackets, no "insert", "add your" or "TBD". Do NOT invent client names, quotes,
+prices, statistics, awards or review counts: if a number would help, explain the point in words instead. Speak as {req.company_name},
+using what its website really says about its services, location and approach."""
+    max_tokens = min(8000, int(words * 2.1) + 1500)
+    raw = _converse(_SYSTEM, prompt, max_tokens=max_tokens, usage_tracker=usage_tracker)
     d = _strip_placeholders(_parse_json(raw))
-    sections = [{"h": str(s.get("h", "")), "p": str(s.get("p", ""))} for s in (d.get("sections") or []) if s.get("h")]
+    # The model often stops short of a long target: one more pass that lengthens the same draft (more detail, never filler).
+    if _blog_words(d) < words * 0.9 and d.get("sections"):
+        try:
+            more = _converse(_SYSTEM, f"""Here is a blog draft for {req.company_name} titled "{req.title}". It is about {_blog_words(d)} words and it must be AT LEAST {words}.
+Rewrite it so it reaches that length by adding real substance: a fuller explanation, a concrete example or situation, a common mistake and what to do
+instead, a practical detail from the business. Keep everything that is already good, keep the same voice, do not pad or repeat yourself.
+{_BLOG_VOICE}
+Return the same JSON shape ({{"intro": "...", "sections": [{{"h": "...", "p": "..."}}]}}) and nothing else.
+
+DRAFT:
+{json.dumps({"intro": d.get("intro", ""), "sections": d.get("sections", [])}, ensure_ascii=False)}""", max_tokens=max_tokens, usage_tracker=usage_tracker)
+            d2 = _strip_placeholders(_parse_json(more))
+            if d2.get("sections") and str(d2.get("intro", "")).strip() and _blog_words(d2) > _blog_words(d):
+                d = d2
+        except Exception as e:  # noqa: BLE001 — the first draft is complete and usable
+            logger.info(f"[aeo] blog lengthening pass skipped: {e}")
+    sections = [{"h": _humanise(s.get("h", "")), "p": _humanise(s.get("p", ""))} for s in (d.get("sections") or []) if s.get("h")]
     if not sections:
         raise RuntimeError("The draft came back empty — please try again.")
     if not str(d.get("intro", "")).strip():
         raise RuntimeError("The draft came back incomplete — please try again.")
-    return AeoBlogDraftResponse(prompt=req.prompt, type=req.type, title=req.title, intro=str(d.get("intro", "")), sections=sections)
+    return AeoBlogDraftResponse(prompt=req.prompt, type=req.type, title=req.title, intro=_humanise(d.get("intro", "")), sections=sections)
 
 
 # ═════════════════════════════════════════════════════════════════════════════

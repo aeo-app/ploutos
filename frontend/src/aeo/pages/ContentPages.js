@@ -292,8 +292,10 @@ function AutoWeekRun({ groups, ready, pstat, week, genImage, genReel, setPostSta
     const pass = pstat.pass_remaining || {};
     const nP = pstat.can_generate ? Math.max(0, pstat.poster_limit - pstat.posters_made) + (pass.poster || 0) : 0;
     const nR = pstat.can_generate_reels ? Math.max(0, pstat.reel_limit - pstat.reels_made) + (pass.reel || 0) : 0;
-    const posters = pickEven(groups.filter(g => !g.reel && !g.items.some(p => p.st.img)), nP);
-    const reels = groups.filter(g => g.reel && !g.items.some(p => p.st.vid)).slice(0, nR);
+    // Anything already published or scheduled is never touched: Generate only fills what has no image or video yet.
+    const untouched = (g) => g.items.some(p => p.st.published || (p.st.sched_id && p.st.sched_at));
+    const posters = pickEven(groups.filter(g => !g.reel && !untouched(g) && !g.items.some(p => p.st.img)), nP);
+    const reels = groups.filter(g => g.reel && !untouched(g) && !g.items.some(p => p.st.vid)).slice(0, nR);
     const total = posters.length + reels.length;
     if (!total) { if (onDone) onDone(); return; }
     running.current = true;

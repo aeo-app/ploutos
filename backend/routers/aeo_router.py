@@ -1143,7 +1143,7 @@ def write_state(patch: AeoStatePatch, user_id: str = Depends(get_current_user_id
     for key in ("blog_state", "post_state"):
         if key in changes:
             # Only the few fields the UI uses, with bounded sizes — this is user-writable storage.
-            allowed = {"drafted": bool, "approved": bool, "pending": bool, "img": str, "v": int, "published": bool, "pub_at": str, "vid": str, "vthumb": str,
+            allowed = {"drafted": bool, "approved": bool, "pending": bool, "words": int, "img": str, "v": int, "published": bool, "pub_at": str, "vid": str, "vthumb": str,
                        # Scheduling details of a calendar post: kept, so the date and time chosen with "Schedule post" are not wiped on the next save.
                        "sched_id": str, "sched_at": str, "needs_reconnect": bool, "conn_warning": str}
             cleaned = {}
