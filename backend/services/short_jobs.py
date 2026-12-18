@@ -17,7 +17,7 @@ STALE_AFTER_SECONDS = 12 * 60
 
 
 def start_job(user_id: str, params: dict) -> str:
-    """Validates the brand kit (422 if the logo/phone are missing), records the job and returns its id."""
+    """Validates the brand kit (422 if the logo is missing), records the job and returns its id."""
     brand_svc.require_brand(user_id)
     job_id = uuid.uuid4().hex
     save_short_job(user_id, job_id, {"status": "running", "started": time.time(), "params": {k: params.get(k) for k in ("key",)}})

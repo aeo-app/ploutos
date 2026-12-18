@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useAeo } from './AeoContext';
 import { aeoApi } from '../api/aeoApi';
 
-/** Logo + contact details. Required before any image or Short is generated, and printed on every one. */
+/** Logo + contact details. The logo is required before any image or Short is generated; the phone number is optional. */
 export function BrandKitCard({ defaultOpen = false, hideWhenReady = false, onClose }) {
   const { state, toast } = useApp();
   const { brand, saveBrand, uploadLogo, detectBrand, adoptSiteLogo } = useAeo();
@@ -29,7 +29,6 @@ export function BrandKitCard({ defaultOpen = false, hideWhenReady = false, onClo
     run('logo', () => uploadLogo(file), 'Logo saved.').then(r => { if (r && r.complete) setEditing(false); });
   };
   const save = async () => {
-    if (!f.phone.trim()) { setErr('Enter your contact phone number.'); return; }
     const r = await run('save', () => saveBrand(f), 'Saved. This will be printed on every image and Short.');
     if (r && r.complete) { setEditing(false); onClose && onClose(); }
   };
@@ -88,7 +87,7 @@ export function BrandKitCard({ defaultOpen = false, hideWhenReady = false, onClo
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
-        <label style={{ display: 'grid', gap: 4 }}><span style={lab}>Contact phone number *</span>
+        <label style={{ display: 'grid', gap: 4 }}><span style={lab}>Contact phone number (optional)</span>
           <input className="ae-input" style={{ minWidth: 0 }} value={f.phone} maxLength={40} onChange={set('phone')} placeholder="+65 6123 4567" inputMode="tel" /></label>
         <label style={{ display: 'grid', gap: 4 }}><span style={lab}>Email</span>
           <input className="ae-input" style={{ minWidth: 0 }} value={f.email} maxLength={120} onChange={set('email')} placeholder="hello@yourcompany.com" inputMode="email" /></label>
@@ -110,7 +109,7 @@ export function BrandKitCard({ defaultOpen = false, hideWhenReady = false, onClo
       {busy === 'detect' && <span className="ae-note">Reading your website for contact details…</span>}
       {err && <span className="ae-err">{err}</span>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button type="button" className="ae-btn primary" disabled={!!busy || !f.phone.trim()} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save brand kit'}</button>
+        <button type="button" className="ae-btn primary" disabled={!!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save brand kit'}</button>
         <button type="button" className="ae-btn" disabled={!!busy || !state.request.url} onClick={() => run('detect', detectBrand, 'Checked your website.')}>{busy === 'detect' ? 'Reading website…' : '🔎 Read my website again'}</button>
         {brand.complete && <button type="button" className="ae-btn" onClick={() => { setEditing(false); onClose && onClose(); }}>Close</button>}
       </div>

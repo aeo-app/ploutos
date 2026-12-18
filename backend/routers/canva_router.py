@@ -73,7 +73,10 @@ from services import brand_service as brand_svc
 from services.brand_overlay import apply_brand_bar, apply_headline, apply_designed_headline, apply_designed_footer, design_for, accent_for
 from services.openai_image_service import OpenAIImageError
 from services.openai_image_service import generate_scene, edit_image_from_photos, photo_edit_prompt
+from services.openai_image_service import generate_image_from_prompt as openai_image
 from services.photo_service import PhotoError, load_photos, company_photo_refs
+from services import poster_design_service as poster_design
+from services.bedrock_service import TokenUsageTracker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/canva", tags=["Canva"])
@@ -452,7 +455,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
     monthly = str(req.day_date).startswith("aeo-")      # the AEO social calendar; other poster pages are not on this rule
     if monthly:
         poster_weeks.check(user_id, req.day_date, acting)
-    # A logo and a contact phone number are required — they are printed on every generated image.
+    # A logo is required — it is printed on every generated image, with the phone number when there is one.
     brand, logo_bytes = brand_svc.require_brand(user_id)
     heading, subheading = req.heading.strip(), req.subheading.strip()
     # Every poster carries a main heading and a subheading. If the caller sent none, build them from the post itself.
@@ -472,18 +475,40 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
         # No photos chosen for this poster: build it from the customer's real company photos when they have uploaded any
         # (a different one for each poster); otherwise it is made from a professional, realistic photograph.
         photos = company_photo_refs(user_id, seed)
+    feed_w, feed_h = poster_design.FEED_SIZE
+    brief = None
     try:
-        scene = brand_svc.build_photo_prompt(req.company_name, req.industry, brand, req.visual_suggestion, req.keywords)
-        scene += f"\nPhoto direction: {design['style']}.\n{design['space']}"
-        if photos:
-            # Built from the customer's real photographs.
-            image_bytes = edit_image_from_photos(photo_edit_prompt(req.visual_suggestion, space_hint=f"{design['style']}. {design['space']}"), photos, width=1080, height=1080)
+        biz = brand.get("business") or {}
+        brief = poster_design.write_brief(
+            company=req.company_name, industry=req.industry, market=req.market, website=str(brand.get("website") or ""),
+            about=" ".join(x for x in (biz.get("title"), biz.get("description")) if x)[:420],
+            caption=req.caption, cta=req.cta, heading=heading, subheading=subheading, visual=req.visual_suggestion,
+            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), usage_tracker=TokenUsageTracker(),
+        )
+        logger.info(f"[canva] poster brief for user={user_id} day={req.day_date}: {brief['format']} / {brief['headline']!r}")
+    except Exception as e:  # noqa: BLE001
+        # The poster is still made without a brief, in the older photo + text box style.
+        logger.warning(f"[canva] poster brief failed for user={user_id}, using the photo style: {e}")
+    try:
+        if brief:
+            prompt = poster_design.image_prompt(brief, company=req.company_name, has_photos=bool(photos))
+            if photos:
+                image_bytes = edit_image_from_photos(prompt, photos, width=feed_w, height=feed_h)
+            else:
+                image_bytes = openai_image(prompt, width=feed_w, height=feed_h, styled=False)
         else:
-            image_bytes = generate_scene(scene, logo_bytes, width=1080, height=1080)
+            scene = brand_svc.build_photo_prompt(req.company_name, req.industry, brand, req.visual_suggestion, req.keywords)
+            scene += f"\nPhoto direction: {design['style']}.\n{design['space']}"
+            if photos:
+                image_bytes = edit_image_from_photos(photo_edit_prompt(req.visual_suggestion, space_hint=f"{design['style']}. {design['space']}"), photos, width=feed_w, height=feed_h)
+            else:
+                image_bytes = generate_scene(scene, logo_bytes, width=feed_w, height=feed_h)
     except OpenAIImageError as e:
         raise HTTPException(status_code=502, detail=f"Could not generate an image for this poster: {e}")
     try:
-        image_bytes = apply_designed_headline(image_bytes, heading, subheading, design["layout"], accent)
+        image_bytes = poster_design.to_feed_portrait(image_bytes)
+        if not brief:
+            image_bytes = apply_designed_headline(image_bytes, heading, subheading, design["layout"], accent)
         image_bytes = apply_designed_footer(image_bytes, brand, logo_bytes, design["footer"], design["footer_text"], accent)
     except Exception as e:  # noqa: BLE001
         logger.error(f"[canva] brand bar failed for user={user_id}: {e}", exc_info=True)

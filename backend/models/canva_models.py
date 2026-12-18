@@ -102,10 +102,11 @@ class GeneratePosterRequest(BaseModel):
     day_date: str = Field(..., example="2026-09-03")
     post_number: int = Field(..., ge=1, le=2)
     visual_suggestion: str = Field(..., min_length=1, description="Used as the image generation prompt — unchanged in meaning, just now sent to OpenAI instead of Bedrock/Canva")
-    caption: str = Field("", description="Stored as metadata on the poster record — not burned into the image itself, since there is no text-overlay/autofill step in this flow")
-    cta: str = Field("", description="Same as caption — stored as metadata only")
+    caption: str = Field("", description="The post's caption: the poster's words are written from it, in its language")
+    cta: str = Field("", description="The post's call to action, used for the poster's button")
     company_name: str = Field("", max_length=200, description="Used so the photo shows this company's real line of business")
     industry: str = Field("", max_length=120)
+    market: str = Field("", max_length=80, description="Where the customers are, so people and places on the poster fit them")
     keywords: list[str] = Field(default_factory=list, max_length=20)
     # Optional: the customer's own photos (links returned by POST /aeo/photos) to build the image from. None = generate from the description alone.
     photo_urls: list[str] = Field(default_factory=list, max_length=5)

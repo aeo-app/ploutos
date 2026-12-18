@@ -295,7 +295,7 @@ function Content({ soc }) {
         <Stat label="Posts published" value={posts.filter(p => p.published).length} />
         <Stat label="Social accounts connected" value={soc.loaded ? connected : '…'} unit={soc.loaded ? ` of ${soc.channels.length}` : ''} />
         <Stat label="Brand kit" value={brand.complete ? 'Ready' : 'Not finished'}
-          explain={brand.complete ? '' : 'Add your logo and phone number so we can put them on your posters.'} />
+          explain={brand.complete ? '' : 'Add your logo so we can put it on your posters.'} />
       </div>
     </Section>
   );

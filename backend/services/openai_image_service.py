@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "")
 OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations"
-_REQUEST_TIMEOUT = 60.0  # image generation is genuinely slow; a short timeout would fail normal, successful calls
+_REQUEST_TIMEOUT = 120.0  # image generation is genuinely slow (a full portrait poster most of all); a short timeout would fail normal, successful calls
 
 
 class OpenAIImageError(Exception):
@@ -90,7 +90,7 @@ def _closest_supported_size(width: int | None, height: int | None) -> str:
     return "1024x1024"  # square
 
 
-def generate_image_from_prompt(prompt: str, *, width: int | None = None, height: int | None = None) -> bytes:
+def generate_image_from_prompt(prompt: str, *, width: int | None = None, height: int | None = None, styled: bool = True) -> bytes:
     """Generates one image from a text prompt (e.g. a calendar post's
     visual_suggestion — unchanged from before, this function's only job
     is to turn that same text into an image differently) and returns the
@@ -109,7 +109,8 @@ def generate_image_from_prompt(prompt: str, *, width: int | None = None, height:
     size = _closest_supported_size(width, height)
     body = {
         "model": OPENAI_IMAGE_MODEL,
-        "prompt": realistic_prompt(prompt),
+        # A designed poster carries its own text, so it must not get the "no text in the image" photo style.
+        "prompt": realistic_prompt(prompt) if styled else prompt.strip(),
         "size": size,
         "n": 1,
     }
