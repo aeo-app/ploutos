@@ -373,8 +373,8 @@ function CalendarBlock({ t }) {
   const acting = isActingAs();   // an admin viewing a customer: the customer connects their own channels; the admin can publish and schedule for them
   // Whoever is signed in posts to the accounts shown here: the customer's own, or (admin) the customer's connected accounts.
   const pubApi = acting
-    ? { publish: (b) => adminApi.socialPublish(getActAs(), b), schedule: (b) => adminApi.socialSchedule(getActAs(), b), cancel: (id) => adminApi.socialCancelScheduled(getActAs(), id) }
-    : { publish: (b) => socialPublishApi.publish(b), schedule: (b) => socialPublishApi.schedule(b), cancel: (id) => socialPublishApi.cancelScheduled(id) };
+    ? { publish: (b) => adminApi.socialPublish(getActAs(), b), schedule: (b) => adminApi.socialSchedule(getActAs(), b), cancel: (id, replaced) => adminApi.socialCancelScheduled(getActAs(), id, replaced) }
+    : { publish: (b) => socialPublishApi.publish(b), schedule: (b) => socialPublishApi.schedule(b), cancel: (id, replaced) => socialPublishApi.cancelScheduled(id, replaced) };
   const progress = useConnectProgress();
   // The customer's connections, re-read when the admin returns to this tab (the customer may have connected meanwhile).
   useEffect(() => {
@@ -520,7 +520,7 @@ function CalendarBlock({ t }) {
     setWorking(w => ({ ...w, [p.k]: 'pub' }));
     try {
       // Publishing now replaces a schedule made earlier, so the same post is never sent twice.
-      if (p.st.sched_id) { try { await pubApi.cancel(p.st.sched_id); } catch (_) { /* already sent or cancelled */ } }
+      if (p.st.sched_id) { try { await pubApi.cancel(p.st.sched_id, true); } catch (_) { /* already sent or cancelled */ } }
       const res = await pubApi.publish({
         ...(p.reel ? { video_url: p.st.vid, title: (p.post.title || '').slice(0, 100) || undefined } : { image_url: p.st.img }),
         caption: postCaption(p).slice(0, 3000), platforms: [p.c.platform],
@@ -567,7 +567,7 @@ function CalendarBlock({ t }) {
           cta_url: hostOf(state.request.url) ? `https://${hostOf(state.request.url)}` : undefined,
           day_date: isoDate(x.d), post_number: 1, post_key: x.k,
         });
-        if (x.st.sched_id && x.st.sched_id !== res?.schedule_id) { try { await pubApi.cancel(x.st.sched_id); } catch (_) { /* already sent or cancelled */ } }
+        if (x.st.sched_id && x.st.sched_id !== res?.schedule_id) { try { await pubApi.cancel(x.st.sched_id, true); } catch (_) { /* already sent or cancelled */ } }
         setPostState(x.k, { approved: true, sched_at: res?.scheduled_time || iso, sched_id: res?.schedule_id || '' });
         done += 1;
       }
@@ -690,7 +690,10 @@ function CalendarBlock({ t }) {
     setPostStates(Object.fromEntries(targets.map(q => [q.k, p.reel ? { vid: p.st.vid, vthumb: p.st.vthumb || '', v: (q.st.v || 0) + 1 } : { img: p.st.img, v: (q.st.v || 0) + 1 }])));
     toast({ type: 'success', message: `Used on ${targets.map(q => q.c.name).join(', ')}.` });
   };
-  const markPosted = (p) => setPostState(p.k, { approved: true, published: true, pub_at: new Date().toISOString() });
+  const markPosted = (p) => {
+    setPostState(p.k, { approved: true, published: true, pub_at: new Date().toISOString() });
+    aeoApi.postedByHand({ platform: p.c.platform, media: p.reel ? 'reel' : 'image', title: (p.post.title || p.post.text || '').slice(0, 500), post_key: p.k }).catch(() => {});   // only the log line is missed
+  };
   // Platforms of the same post that can be scheduled now: connected, with their image or video, not yet published.
   const schedReady = (p) => {
     const ok = (x) => !x.st.published && !(x.reel && (x.c.id === 'li' || x.c.id === 'gbp')) && hasMedia(x) && channelState(x.c, conn[x.c.platform], false).key === 'on';

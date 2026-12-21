@@ -103,7 +103,8 @@ export const socialPublishApi = {
   /** @param {object} payload - {poster_id?, image_url?, day_date, caption, platforms: [...facebook/instagram only], scheduled_time, cta_url?} */
   schedule: (payload) => req("POST", "/social-publish/schedule", payload),
   listScheduled: () => req("GET", "/social-publish/scheduled"),
-  cancelScheduled: (scheduleId) => req("DELETE", `/social-publish/scheduled/${encodeURIComponent(scheduleId)}`),
+  /** replaced: the post was published now or given a new time instead, so the Activity Log does not show a cancellation */
+  cancelScheduled: (scheduleId, replaced = false) => req("DELETE", `/social-publish/scheduled/${encodeURIComponent(scheduleId)}${replaced ? '?replaced=true' : ''}`),
   retryScheduled: (scheduleId) => req("POST", `/social-publish/scheduled/${encodeURIComponent(scheduleId)}/retry`),
 
   // ── Page connection invitations ──────────────────────────────────────────

@@ -53,6 +53,7 @@ from services.bedrock_service import TokenUsageTracker
 from services.canva_service import CanvaError, create_design_with_asset, create_export_job, poll_export_job, upload_asset_from_url
 from services.media_upload_service import MediaUploadError, read_own_image, read_user_image, signed_view_url, upload_image
 from services.openai_image_service import OpenAIImageError
+from services import activity_service as activity
 from services import brand_service as brand_svc
 from services import short_jobs
 from services.media_upload_service import upload_video
@@ -244,7 +245,11 @@ def save_content(user_id: str, req: SaveContentRequest, admin_id: str = Depends(
             intro=_clip(d.get("intro"), 4000), sections=secs, team=req.team,
         ).model_dump()
         doc["cached"] = False
-        save_aeo_content(user_id, "blog", f"{req.prompt}|{req.title.strip()}", doc)
+        key = f"{req.prompt}|{req.title.strip()}"
+        is_new = not get_aeo_content(user_id, "blog", key)
+        save_aeo_content(user_id, "blog", key, doc)
+        if is_new:
+            activity.log(user_id, "blog", req.title)
         topic_added = None
         if req.add_topic:
             strat = next((c for c in list_aeo_content(user_id) if c["kind"] == "strategy" and c["data"].get("prompt") == req.prompt), None)
@@ -352,6 +357,7 @@ def ai_social(user_id: str, req: AiSocialRequest, admin_id: str = Depends(requir
     doc["team"] = "edited"
     sk = _aeo_content_sk("social", req.prompt + ("" if is_user_paid(user_id) else "|free"))
     save_aeo_content_by_sk(user_id, sk, "social", doc)
+    activity.log(user_id, "calendar", month=1)
     return {"ok": True, "sk": sk, "data": doc}
 
 
@@ -429,6 +435,7 @@ def generate_image(user_id: str, req: GenImageRequest, admin_id: str = Depends(r
         url = upload_image(data, filename=f"aeo-{req.key}.png", user_id=user_id)
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=f"Generated the image but could not store it. {e}")
+    activity.log(user_id, "poster")
     return {"image_url": url, "entry": _attach_image(user_id, req.key, url)}
 
 
@@ -443,6 +450,7 @@ async def upload_post_image(user_id: str, key: str = Form(...), file: UploadFile
         url = upload_image(data, file.filename or "upload.jpg", user_id)
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="image")
     return {"image_url": url, "entry": _attach_image(user_id, key, url)}
 
 
@@ -500,6 +508,7 @@ async def admin_upload_short(user_id: str, key: str = Form(...), file: UploadFil
         raise HTTPException(status_code=422, detail=str(e))
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="reel")
     return {"video_url": video_url, "thumb_url": thumb_url, "duration": round(info["duration"], 1),
             "entry": _attach_video(user_id, key, video_url, thumb_url)}
 

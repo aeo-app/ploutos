@@ -104,6 +104,9 @@ export const aeoApi = {
   // What has already been generated (content plans, blogs, pages, calendars). Read-only; drives "Your next steps".
   contentStatus: () => call("GET", "/content-status"),
   analysisQuota: () => call("GET", "/analysis-quota"),
+  // Activity Log: one month (start and end as ISO times) with its totals; and a note that a post was published by hand.
+  activity:    (start, end) => call("GET", `/activity?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+  postedByHand:(body) => call("POST", "/activity/posted-by-hand", body),
   // The free guided trial: each step's status and result; POST starts it or carries on with unfinished steps
   trial:       () => call("GET", "/trial"),
   startTrial:  (req) => call("POST", "/trial", req),

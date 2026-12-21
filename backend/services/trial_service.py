@@ -9,6 +9,7 @@ from typing import Callable, Optional
 from db import get_insight, list_analyses, update_insight
 from models.aeo_models import AeoBlogDraftRequest, AeoPromptsRequest, AeoStrategyRequest
 from models.seo_models import AnalyseRequest
+from services import activity_service as activity
 from services import brand_service as brand_svc
 from services.aeo_service import _domain_of, _site_block, generate_aeo_blog_draft, generate_aeo_strategy, run_aeo_analysis
 from services.ai_checks.reader import is_customer_name, name_key
@@ -227,7 +228,15 @@ class TrialRun:
             self._finish(name, error=FAILED[name])
             return None
         self._finish(name, result=out)
+        if self.rec["steps"].get(name) == "done":
+            self._log(name, out)
         return out
+
+    def _log(self, name: str, out: dict) -> None:
+        if name == "check":
+            activity.log(self.user_id, "analysis", prompts=len(out["prompts"]), trial=True)
+        elif name in ("blog", "poster", "reel"):
+            activity.log(self.user_id, name, out.get("title") or out.get("heading") or "", trial=True)
 
     def _progress(self, done: int, total: int) -> None:
         if done == total or time.time() - self.last_progress >= PROGRESS_EVERY_SECONDS:

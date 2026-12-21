@@ -53,6 +53,9 @@ from .dynamo import (
     get_insight,
     save_insight,
     update_insight,
+    save_activity,
+    list_activity,
+    first_activity_at,
     list_workspaces,
     get_workspace,
 )

@@ -1907,3 +1907,45 @@ def update_insight(user_id: str, kind: str, change, attempts: int = 10) -> Optio
                 logger.error(f"[dynamo] update_insight failed: {e.response['Error']}")
                 raise
     raise RuntimeError(f"update_insight: {kind} kept changing, gave up after {attempts} attempts")
+
+
+# Its own partition per domain, so it never appears in (or slows down) the queries on a customer's other records.
+def activity_pk(user_id: str) -> str:
+    return f"ACTIVITY#{user_id}"
+
+
+def _activity_time(at: datetime) -> str:
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def save_activity(user_id: str, entry: dict) -> None:
+    at, entry_id = _activity_time(datetime.now(timezone.utc)), uuid.uuid4().hex[:10]
+    _get_table().put_item(Item=_to_dynamo({
+        **entry, "PK": activity_pk(user_id), "SK": f"{at}#{entry_id}", "user_id": user_id, "id": entry_id, "at": at,
+    }))
+
+
+def list_activity(user_id: str, since: datetime, until: datetime) -> list[dict]:
+    """Entries from `since` up to (not including) `until`, newest first."""
+    table, out = _get_table(), []
+    kwargs = {
+        # The id after the time makes an entry at exactly `until` sort after it, so it stays in the next month.
+        "KeyConditionExpression": Key("PK").eq(activity_pk(user_id)) & Key("SK").between(_activity_time(since), _activity_time(until)),
+        "ScanIndexForward": False,
+    }
+    try:
+        while True:
+            resp = table.query(**kwargs)
+            out += [_from_dynamo(i) for i in resp.get("Items", [])]
+            if not resp.get("LastEvaluatedKey"):
+                return out
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    except ClientError as e:
+        logger.error(f"[dynamo] list_activity failed: {e.response['Error']}")
+        raise
+
+
+def first_activity_at(user_id: str) -> Optional[str]:
+    resp = _get_table().query(KeyConditionExpression=Key("PK").eq(activity_pk(user_id)), Limit=1)
+    items = resp.get("Items", [])
+    return items[0].get("at") if items else None

@@ -86,6 +86,7 @@ from services.aeo_service import (
     run_site_checks,
 )
 from services.bedrock_service import TokenUsageTracker
+from services import activity_service as activity
 from services import brand_service as brand_svc
 from db.dynamo import get_registered_user
 from services import seo_data_service
@@ -117,7 +118,7 @@ def _enforce_domain(user_id: str, url: str, company_name: str) -> None:
 
 def _cached_or_generate(
     user_id: str, kind: str, key: str, refresh: bool, response_cls, generate: Callable[[TokenUsageTracker], object],
-    valid: Optional[Callable[[dict], bool]] = None,
+    valid: Optional[Callable[[dict], bool]] = None, log_as: Optional[tuple[str, str]] = None,
 ):
     """Generated assets are stored per (kind, prompt/title) so a page reload — or
     a second click — returns the saved copy instead of paying for Bedrock again."""
@@ -149,6 +150,8 @@ def _cached_or_generate(
         save_aeo_content(user_id, kind, key, json.loads(result.model_dump_json()))
     except Exception as e:  # never lose a paid-for generation because the cache write failed
         logger.error(f"[aeo] saving {kind} failed: {e}", exc_info=True)
+    if log_as:
+        activity.log(user_id, *log_as, again=bool(saved))
     return result
 
 
@@ -350,6 +353,7 @@ def seo_strategy(req: AeoSeoStrategyRequest, user_id: str = Depends(get_current_
             # Real Google figures for this keyword (DataForSEO). Only fetched when a new strategy is made, never for a saved one.
             market_data=seo_data_service.gather(req.keyword, req.market, req.url, related=not limited),
         ),
+        log_as=("seo_strategy", req.keyword),
     )
 
 
@@ -375,7 +379,7 @@ def seo_content(req: AeoSeoContentRequest, user_id: str = Depends(get_current_us
     spend = None if get_aeo_content(user_id, "seocontent", key) else _paid_or_pass(user_id, "page", "Writing the full page is part of a paid plan.")
     out = _cached_or_generate(
         user_id, "seocontent", key, req.refresh and not _pass_only(user_id), AeoSeoContentResponse,
-        lambda t: generate_seo_content(req, usage_tracker=t),
+        lambda t: generate_seo_content(req, usage_tracker=t), log_as=("page", req.title),
     )
     if spend:
         starter_pass.consume(user_id, spend)
@@ -394,7 +398,7 @@ def seo_page(req: AeoSeoPageRequest, user_id: str = Depends(get_current_user_id)
     req = req.model_copy(update={"template": tid, "refresh": req.refresh and not _pass_only(user_id)})
     out = _cached_or_generate(
         user_id, "seopage", key, req.refresh, AeoPillarAsset,
-        lambda t: generate_seo_page_asset(req, usage_tracker=t),
+        lambda t: generate_seo_page_asset(req, usage_tracker=t), log_as=("page", req.title or req.keyword),
     )
     if spend:
         starter_pass.consume(user_id, spend)
@@ -462,7 +466,7 @@ def blog_draft(req: AeoBlogDraftRequest, user_id: str = Depends(get_current_user
             if a and not a.can_write_new:
                 raise _blog_limit_error(a)
         made_at = (saved or {}).get("created_at") or datetime.now(timezone.utc).isoformat(timespec="seconds")
-        out = _cached_or_generate(user_id, "blog", key, refresh, AeoBlogDraftResponse, lambda t: write(t, made_at))
+        out = _cached_or_generate(user_id, "blog", key, refresh, AeoBlogDraftResponse, lambda t: write(t, made_at), log_as=("blog", req.title))
         if spend:
             starter_pass.consume(user_id, spend)
         return out
@@ -483,6 +487,7 @@ def strategy_page(req: AeoPillarAssetRequest, user_id: str = Depends(get_current
     out = _cached_or_generate(
         user_id, "pillar", key, req.refresh, AeoPillarAsset,
         lambda t: AeoPillarAsset.model_validate(_drop_vendor(generate_aeo_pillar_asset(req, usage_tracker=t).model_dump())),
+        log_as=("page", req.title or req.prompt),
     )
     if spend:
         starter_pass.consume(user_id, spend)
@@ -603,6 +608,7 @@ def prompt_content(req: AeoPromptContentRequest, user_id: str = Depends(get_curr
             save_aeo_content(user_id, CONTENT_KIND, req.prompt.strip(), data)
         except Exception as e:  # noqa: BLE001 — never lose a paid-for generation because the save failed
             logger.error(f"[aeo] saving content failed: {e}", exc_info=True)
+        activity.log(user_id, "content", req.prompt)
         made[key] = data
         return AeoPromptContentResult(content=AeoPromptContent(**data), allowance=_content_allowance(user_id, made, acting))
 
@@ -736,6 +742,7 @@ def social_posts(req: AeoSocialRequest, user_id: str = Depends(get_current_user_
                 sel = [p for p in posts if (getattr(p, "kind", "poster") == "reel") == kind_is_reel]
                 cores = {getattr(p, "core", None) for p in sel if getattr(p, "core", None) is not None}
                 return len(cores) if cores else len(sel)
+            activity.log(user_id, "calendar", month=req.cycle + 1, posters=_count(False), reels=_count(True), again=bool(saved_cal))
             notify_calendar_generated(
                 user_id=user_id, cycle=int(getattr(res, "cycle", req.cycle) or 0), keywords=clean_keywords(getattr(res, "keywords", [])),
                 posters=_count(False), reels=_count(True), channels=list((res.channels or {}).keys()),
@@ -1050,6 +1057,7 @@ async def upload_short(file: UploadFile = File(...), user_id: str = Depends(get_
         raise HTTPException(status_code=422, detail=str(e))
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="reel")
     return {
         "video_url": video_url, "thumb_url": thumb_url, "duration": round(info["duration"], 1),
         "video_view_url": signed_view_url(video_url, user_id) or video_url,

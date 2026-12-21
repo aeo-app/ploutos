@@ -80,6 +80,7 @@ from models.social_publish_models import (
     SocialPlatformStatus,
     UploadMediaResponse,
 )
+from services import activity_service as activity
 from services.media_upload_service import MediaUploadError, upload_image
 from services.social_publish import google_business_service as gbp
 from services.social_publish import linkedin_service as li
@@ -391,6 +392,7 @@ async def upload_media(user_id: str = Depends(get_upload_owner_id), file: Upload
         url = upload_image(contents, file.filename or "upload.jpg", user_id)
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="image")
     return UploadMediaResponse(image_url=url)
 
 
@@ -406,6 +408,7 @@ def _finish_short(data: bytes, user_id: str):
         raise HTTPException(status_code=422, detail=str(e))
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="reel")
     return {"video_url": video_url, "thumb_url": thumb_url, "duration": round(info["duration"], 1),
             "video_view_url": signed_view_url(video_url, user_id) or video_url,
             "thumb_view_url": signed_view_url(thumb_url, user_id) or thumb_url}
@@ -891,6 +894,8 @@ async def publish(req: PublishRequest, user_id: str = Depends(get_current_user_i
         results=results,
     )
     logger.info(f"[social-publish] immediate publish {schedule_id} for user={user_id}: {overall_status} ({successes}/{len(results)} succeeded)")
+    activity.log_posts(user_id, results, caption=req.caption, is_reel=bool(req.video_url), title=req.title or "",
+                       sched_id=schedule_id, post_key=req.post_key or "")
     if successes:
         try:
             from services.email_service import notify_post_published
@@ -930,6 +935,8 @@ async def schedule(req: ScheduleRequest, user_id: str = Depends(get_current_user
     # Saved against the calendar post too, so the date and time show on the poster/reel for the customer and the admin.
     from services.social_publish.scheduler import update_calendar_state
     update_calendar_state(user_id, req.post_key, {"approved": True, "published": False, "sched_id": schedule_id, "sched_at": scheduled_iso})
+    activity.log(user_id, "scheduled", req.title or req.caption, platforms=req.platforms, media="reel" if req.video_url else "image",
+                 post_key=req.post_key, sched_id=schedule_id, for_time=scheduled_iso)
     logger.info(f"[social-publish] scheduled post {schedule_id} for user={user_id} at {scheduled_iso}")
     return ScheduleResponse(schedule_id=schedule_id, scheduled_time=scheduled_iso, status="pending")
 
@@ -948,7 +955,8 @@ async def scheduled_posts(user_id: str = Depends(get_current_user_id)):
 
 
 @router.delete("/scheduled/{schedule_id}", response_model=CancelScheduledPostResponse, summary="Cancel a pending scheduled post")
-async def cancel_scheduled(schedule_id: str, user_id: str = Depends(get_current_user_id)):
+async def cancel_scheduled(schedule_id: str, user_id: str = Depends(get_current_user_id),
+                           replaced: bool = Query(False, description="The post was published now or given a new time instead, so this is not a cancellation")):
     prior = get_scheduled_post(schedule_id)
     ok = cancel_scheduled_post(schedule_id, user_id)
     if not ok:
@@ -956,7 +964,14 @@ async def cancel_scheduled(schedule_id: str, user_id: str = Depends(get_current_
     if prior:
         from services.social_publish.scheduler import update_calendar_state
         update_calendar_state(user_id, prior.get("post_key"), {"approved": False, "sched_id": "", "sched_at": "", "needs_reconnect": False, "conn_warning": ""})  # cancelling a schedule also removes the approval
+        if not replaced:
+            log_cancelled(prior)
     return CancelScheduledPostResponse(cancelled=True)
+
+
+def log_cancelled(post: dict) -> None:
+    activity.log(post["user_id"], "cancelled", post.get("title") or post.get("caption") or "", platforms=post.get("platforms") or [],
+                 media="reel" if post.get("video_url") else "image", sched_id=post.get("schedule_id") or "", post_key=post.get("post_key") or "")
 
 
 @router.post("/scheduled/{schedule_id}/retry", dependencies=[Depends(paywall_guard)], response_model=ScheduledPostSummary, summary="Retry a failed, partially-failed or waiting post now")

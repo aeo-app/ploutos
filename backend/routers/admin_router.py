@@ -511,7 +511,8 @@ from models.social_publish_models import (
 from services.media_upload_service import MediaUploadError, upload_image as _upload_image
 from services.social_publish.scheduler import summary_fields as _post_summary_fields
 from services.social_publish.publish_service import publish_to_platforms as _publish_to_platforms
-from routers.social_publish_router import _resolve_image_url as _resolve_social_image_url
+from services import activity_service as activity
+from routers.social_publish_router import _resolve_image_url as _resolve_social_image_url, log_cancelled as _log_cancelled
 from fastapi import File as _File, UploadFile as _UploadFile
 import uuid as _uuid
 from datetime import datetime as _datetime, timezone as _timezone
@@ -627,6 +628,7 @@ async def admin_upload_media(user_id: str, admin_id: str = Depends(require_admin
         url = _upload_image(contents, file.filename or "upload.jpg", user_id)
     except MediaUploadError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    activity.log(user_id, "upload", media="image")
     return UploadMediaResponse(image_url=url)
 
 
@@ -656,6 +658,8 @@ async def admin_publish(user_id: str, req: SocialPublishRequest, admin_id: str =
     if successes == len(results):
         from services.social_publish.scheduler import mark_calendar_published
         mark_calendar_published(user_id, req.post_key)
+    activity.log_posts(user_id, results, caption=req.caption, is_reel=bool(req.video_url), title=req.title or "",
+                       sched_id=schedule_id, post_key=req.post_key or "")
     logger.info(f"[admin] {admin_id} published to {req.platforms} on behalf of user {user_id}: {overall_status}")
     return SocialPublishResponse(results=results)
 
@@ -693,6 +697,8 @@ async def admin_schedule(user_id: str, req: SocialScheduleRequest, admin_id: str
     )
     from services.social_publish.scheduler import update_calendar_state
     update_calendar_state(user_id, req.post_key, {"approved": True, "published": False, "sched_id": schedule_id, "sched_at": scheduled_iso})
+    activity.log(user_id, "scheduled", req.title or req.caption, platforms=req.platforms, media="reel" if req.video_url else "image",
+                 post_key=req.post_key, sched_id=schedule_id, for_time=scheduled_iso)
     logger.info(f"[admin] {admin_id} scheduled a post for user {user_id} at {scheduled_iso}")
     return SocialScheduleResponse(schedule_id=schedule_id, scheduled_time=scheduled_iso, status="pending")
 
@@ -719,7 +725,7 @@ async def admin_list_scheduled(user_id: str, admin_id: str = Depends(require_adm
     response_model=CancelScheduledPostResponse,
     summary="Cancel a customer's pending scheduled post",
 )
-async def admin_cancel_scheduled(user_id: str, schedule_id: str, admin_id: str = Depends(require_admin)):
+async def admin_cancel_scheduled(user_id: str, schedule_id: str, replaced: bool = False, admin_id: str = Depends(require_admin)):
     from db import get_scheduled_post as _get_scheduled_post
     from services.social_publish.scheduler import update_calendar_state
     prior = _get_scheduled_post(schedule_id) or {}
@@ -728,6 +734,8 @@ async def admin_cancel_scheduled(user_id: str, schedule_id: str, admin_id: str =
         raise HTTPException(status_code=404, detail="No pending scheduled post found with that id for this customer")
     if prior.get("user_id") == user_id:
         update_calendar_state(user_id, prior.get("post_key"), {"approved": False, "sched_id": "", "sched_at": ""})
+        if not replaced:
+            _log_cancelled(prior)
     return CancelScheduledPostResponse(cancelled=True)
 
 
