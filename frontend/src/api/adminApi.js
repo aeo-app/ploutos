@@ -110,8 +110,8 @@ export const adminApi = {
   socialListScheduled: (userId) => req("GET", `/admin/users/${encodeURIComponent(userId)}/social-publish/scheduled`),
   socialRetryScheduled: (userId, scheduleId) =>
     req("POST", `/admin/users/${encodeURIComponent(userId)}/social-publish/scheduled/${encodeURIComponent(scheduleId)}/retry`),
-  socialCancelScheduled: (userId, scheduleId) =>
-    req("DELETE", `/admin/users/${encodeURIComponent(userId)}/social-publish/scheduled/${encodeURIComponent(scheduleId)}`),
+  socialCancelScheduled: (userId, scheduleId, replaced = false) =>
+    req("DELETE", `/admin/users/${encodeURIComponent(userId)}/social-publish/scheduled/${encodeURIComponent(scheduleId)}${replaced ? '?replaced=true' : ''}`),
 };
 
 // ── AEO dashboard: team review of blogs and social posts ─────────────────────

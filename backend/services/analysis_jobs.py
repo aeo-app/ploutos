@@ -16,6 +16,7 @@ import uuid
 
 from db import get_insight, save_analysis, save_insight
 from models.aeo_models import AeoPromptsRequest
+from services import activity_service as activity
 from services.aeo_service import run_aeo_analysis
 from services.bedrock_service import TokenUsageTracker
 
@@ -70,6 +71,7 @@ def run_job(user_id: str, job_id: str, req: AeoPromptsRequest, is_paid: bool) ->
             })
         data["_meta"] = {"analysis_id": analysis_id, "user_id": user_id, "token_usage": token_usage}
         save_insight(user_id, JOB, {"job_id": job_id, "status": "done", "started": started, "result": data})
+        activity.log(user_id, "analysis", prompts=len(result.prompts))
         logger.info(f"[analysis] job {job_id} done for user={user_id} in {time.time() - started:.0f}s")
         try:
             # Imported here: mentions_service imports this module.

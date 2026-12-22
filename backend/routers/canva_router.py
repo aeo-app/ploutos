@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse
 
 from core.security import get_current_user_id, get_real_user_id, require_admin
 from core.workspaces import owner_of
+from services import activity_service as activity
 from services import poster_weeks
 from core.paywall import paywall_guard
 from db import (
@@ -544,6 +545,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
         # current when they no longer reflect this image at all.
         brand_template_id="", design_id="", edit_url="", thumbnail_url="",
     )
+    activity.log(user_id, "poster", heading, again=bool(existing))
     logger.info(f"[canva] generated poster {poster_id} via OpenAI for user={user_id}, day={req.day_date} post={req.post_number}")
     return _record_to_poster_response(get_poster(user_id, poster_id, retries=3))
 

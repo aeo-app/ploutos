@@ -6,6 +6,7 @@ import uuid
 from typing import Callable, Optional
 
 from db.dynamo import get_short_job, save_short_job
+from services import activity_service as activity
 from services import brand_service as brand_svc
 from services.media_upload_service import signed_view_url, upload_image, upload_video
 from services.openai_image_service import OpenAIImageError
@@ -41,6 +42,7 @@ def run_job(user_id: str, job_id: str, params: dict, on_done: Optional[Callable[
         if on_done:
             on_done(done)
         save_short_job(user_id, job_id, done)
+        activity.log(user_id, "reel", params.get("title") or params.get("heading") or "")
         logger.info(f"[shorts] job {job_id} done for user={user_id} in {time.time() - started:.0f}s")
     except (ShortError, OpenAIImageError, PhotoError) as e:
         logger.error(f"[shorts] job {job_id} failed for user={user_id}: {e}")

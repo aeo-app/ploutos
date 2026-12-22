@@ -6,6 +6,7 @@ import { DashboardPage, PromptsPage, CompetitorsAeoPage } from './aeo/pages/Anal
 import { DomainAuthorityAeoPage, CompanyAeoPage } from './aeo/pages/DomainCompanyPages';
 import { StrategyAeoPage, BlogsAeoPage, CalendarAeoPage } from './aeo/pages/ContentPages';
 import { InsightsPage } from './aeo/pages/InsightsPage';
+import { ActivityPage } from './aeo/pages/ActivityPage';
 import { FullReportPage } from './aeo/pages/FullReportPage';
 import { MentionsPage } from './aeo/pages/MentionsPage';
 import { TrialPage } from './aeo/pages/TrialPage';
@@ -29,6 +30,7 @@ export const APP_PAGES = {
   mentions:       MentionsPage,
   trial:          TrialPage,
   insights:       InsightsPage,
+  activity:       ActivityPage,
   profile:        CompanyAeoPage,
   aeoStrategy:    StrategyAeoPage,
   aeoSeo:         SeoStrategyPage,

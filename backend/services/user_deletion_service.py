@@ -127,8 +127,8 @@ def delete_everything(user_id: str) -> dict:
     except ClientError as e:
         raise DeletionError("s3", str(e), done)
     try:
-        done["database_records"] = sum(delete_partition(_get_table(), u) for u in parts)
-        from db.dynamo import _DOMAIN_OWNER_PK
+        from db.dynamo import _DOMAIN_OWNER_PK, activity_pk
+        done["database_records"] = sum(delete_partition(_get_table(), pk) for u in parts for pk in (u, activity_pk(u)))
         claims = _query_all(_get_table(), KeyConditionExpression=Key("PK").eq(_DOMAIN_OWNER_PK), FilterExpression=Attr("owner_id").eq(user_id), ProjectionExpression="PK, SK")
         done["domain_claims"] = _delete_keys(_get_table(), [{"PK": i["PK"], "SK": i["SK"]} for i in claims])
         done["payment_records"] = delete_partition(_get_payments_table(), user_id)

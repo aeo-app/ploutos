@@ -20,6 +20,7 @@ from db import (
     list_scheduled_posts_waiting_for_reconnect,
     update_scheduled_post_status,
 )
+from services import activity_service as activity
 from services.social_publish.publish_service import PLATFORM_LABELS, publish_to_platforms
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,11 @@ def summary_fields(post: dict) -> dict:
     return {"waiting_platforms": list(post.get("pending_platforms") or []), "attempts": int(post.get("attempts") or 0), "note": post_note(post)}
 
 
+def _log_results(post: dict, results: list[dict]) -> None:
+    activity.log_posts(post["user_id"], results, caption=post.get("caption") or "", is_reel=bool(post.get("video_url")), title=post.get("title") or "",
+                       sched_id=post.get("schedule_id") or "", post_key=post.get("post_key") or "")
+
+
 def execute_post(post: dict, manual: bool = False) -> dict:
     """Publishes the platforms of `post` that still need it and decides the post's next state.
 
@@ -72,6 +78,7 @@ def execute_post(post: dict, manual: bool = False) -> dict:
                                   is_reel=bool(post.get("video_url")), how="now" if manual else "scheduled")
         except Exception as e:  # noqa: BLE001 — a mail problem must never stop a post
             logger.warning(f"[scheduler] could not queue the published-post email: {e}")
+    _log_results(post, [r for r in fresh if r.get("success")])
     by_platform = dict(prior)
     for r in fresh:
         by_platform[r["platform"]] = r
@@ -94,6 +101,7 @@ def execute_post(post: dict, manual: bool = False) -> dict:
             when = (datetime.now(timezone.utc) + timedelta(minutes=BACKOFF_MINUTES[attempts - 1])).isoformat(timespec="seconds").replace("+00:00", "Z")
             return {"status": "pending", "results": results,
                     "extra": {"pending_platforms": transient, "retry_after": when, "attempts": attempts}}
+    _log_results(post, failed)       # only here: a post that is still waiting or will be tried again has not failed
     return {"status": "partial" if successes else "failed", "results": results,
             "extra": {"pending_platforms": [r["platform"] for r in failed] or None, "retry_after": None}}
 
@@ -155,6 +163,7 @@ def process_due_scheduled_posts() -> int:
                 update_scheduled_post_status(schedule_id, "pending", results=post.get("results") or [], attempts=attempts, retry_after=when)
             else:
                 update_scheduled_post_status(schedule_id, "failed", results=(post.get("results") or []) + [{"platform": "unknown", "success": False, "error": str(e)}])
+                _log_results(post, [{"platform": p} for p in post.get("pending_platforms") or post["platforms"]])
     return processed
 
 

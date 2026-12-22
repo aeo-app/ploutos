@@ -30,6 +30,7 @@ const META = {
   publishCalendar:['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   relocationCalendar: ['Publishing & Canva', 'Generate posters, connect accounts and schedule posts'],
   report:         ['Full Report', 'Everything about how you show up in AI search, on one page'],
+  activity:       ['Activity Log', 'Everything created and posted for your business, month by month'],
   history:        ['History', 'Everything you have generated'],
   team:           ['Team', 'People who can work in this account'],
   billing:        ['Billing & Plans', 'Your plan, payment method and payment history'],
