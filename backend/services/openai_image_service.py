@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 
 import requests
 
@@ -90,7 +91,35 @@ def _closest_supported_size(width: int | None, height: int | None) -> str:
     return "1024x1024"  # square
 
 
-def generate_image_from_prompt(prompt: str, *, width: int | None = None, height: int | None = None, styled: bool = True) -> bytes:
+def _takes_any_size(model: str) -> bool:
+    # gpt-image-2 and later accept any WIDTHxHEIGHT in multiples of 16; earlier models only the three fixed sizes.
+    found = re.match(r"gpt-image-(\d+(?:\.\d+)?)", model or "")
+    return bool(found) and float(found.group(1)) >= 2
+
+
+def _request_size(model: str, width: int | None, height: int | None, exact: bool) -> str:
+    """`exact`: the image keeps the requested shape, so nothing has to be cut off later (a designed poster carries its own
+    text right up to its edges)."""
+    if exact and width and height and _takes_any_size(model):
+        w = max(16, round(width / 16) * 16)
+        return f"{w}x{max(16, round(w * height / width / 16) * 16)}"
+    return _closest_supported_size(width, height)
+
+
+def _edit_model() -> str:
+    return os.getenv("OPENAI_IMAGE_EDIT_MODEL", OPENAI_IMAGE_MODEL)
+
+
+def keeps_exact_shape(*, from_photos: bool) -> bool:
+    return _takes_any_size(_edit_model() if from_photos else OPENAI_IMAGE_MODEL)
+
+
+def _size_refused(resp, size: str, width: int | None, height: int | None) -> bool:
+    return resp.status_code == 400 and "size" in resp.text.lower() and size != _closest_supported_size(width, height)
+
+
+def generate_image_from_prompt(prompt: str, *, width: int | None = None, height: int | None = None, styled: bool = True,
+                               exact: bool = False) -> bytes:
     """Generates one image from a text prompt (e.g. a calendar post's
     visual_suggestion — unchanged from before, this function's only job
     is to turn that same text into an image differently) and returns the
@@ -106,7 +135,7 @@ def generate_image_from_prompt(prompt: str, *, width: int | None = None, height:
             "OPENAI_API_KEY is not configured — set it as an environment variable before generating posters."
         )
 
-    size = _closest_supported_size(width, height)
+    size = _request_size(OPENAI_IMAGE_MODEL, width, height, exact)
     body = {
         "model": OPENAI_IMAGE_MODEL,
         # A designed poster carries its own text, so it must not get the "no text in the image" photo style.
@@ -120,6 +149,10 @@ def generate_image_from_prompt(prompt: str, *, width: int | None = None, height:
 
     try:
         resp = requests.post(OPENAI_IMAGES_URL, json=body, headers=headers, timeout=_REQUEST_TIMEOUT)
+        if _size_refused(resp, size, width, height):
+            logger.warning(f"[image] {OPENAI_IMAGE_MODEL} refused size {size}, using a standard size: {resp.text[:200]}")
+            body["size"] = _closest_supported_size(width, height)
+            resp = requests.post(OPENAI_IMAGES_URL, json=body, headers=headers, timeout=_REQUEST_TIMEOUT)
     except requests.RequestException as e:
         raise OpenAIImageError(f"Could not reach OpenAI's image API: {e}")
 
@@ -191,15 +224,16 @@ def generate_scene(scene: str, logo: bytes | None, *, width: int | None = None, 
 
 
 def edit_image_from_photos(prompt: str, photos: list[bytes], *, width: int | None = None, height: int | None = None,
-                           fidelity: str | None = None) -> bytes:
+                           fidelity: str | None = None, exact: bool = False) -> bytes:
     """Makes one image from the customer's own photographs (OpenAI image edits, several inputs allowed) and returns
     the raw image bytes. Raises OpenAIImageError on any failure."""
     if not OPENAI_API_KEY:
         raise OpenAIImageError("OPENAI_API_KEY is not configured — set it as an environment variable before generating images.")
     if not photos:
         raise OpenAIImageError("No photos were supplied.")
-    model = os.getenv("OPENAI_IMAGE_EDIT_MODEL", OPENAI_IMAGE_MODEL)
-    data = {"model": model, "prompt": prompt, "size": _closest_supported_size(width, height), "n": "1"}
+    model = _edit_model()
+    size = _request_size(model, width, height, exact)
+    data = {"model": model, "prompt": prompt, "size": size, "n": "1"}
     if model.startswith("gpt-image"):
         data["quality"] = os.getenv("OPENAI_IMAGE_QUALITY", "low")
         data["input_fidelity"] = fidelity or os.getenv("OPENAI_INPUT_FIDELITY", "low")   # keep the real subjects faithful
@@ -214,6 +248,10 @@ def edit_image_from_photos(prompt: str, photos: list[bytes], *, width: int | Non
         resp = attempt(data)
         if resp.status_code == 400 and "input_fidelity" in resp.text and "input_fidelity" in data:
             data.pop("input_fidelity")          # an older image model that does not know the option
+            resp = attempt(data)
+        if _size_refused(resp, size, width, height):
+            logger.warning(f"[image] {model} refused size {size} for photos, using a standard size: {resp.text[:200]}")
+            data["size"] = _closest_supported_size(width, height)
             resp = attempt(data)
     except requests.RequestException as e:
         raise OpenAIImageError(f"Could not reach OpenAI's image API: {e}")
