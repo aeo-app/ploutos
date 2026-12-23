@@ -4,7 +4,7 @@ import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../context/AuthContext';
 import { authApi, withTokenExpiry } from '../../api/authApi';
-import { PasswordRequirementsChecklist, isPasswordValid, firstUnmetPasswordRequirement } from './PasswordRequirements';
+import { PasswordRequirementsChecklist, SuggestPassword, isPasswordValid, firstUnmetPasswordRequirement } from './PasswordRequirements';
 import { PasswordInput } from './PasswordInput';
 import { CountrySearch } from './CountrySearch';
 import s from './Auth.module.css';
@@ -225,6 +225,15 @@ export function SignupPage() {
               onBlur={() => setTouched(p => ({ ...p, password: true }))}
               disabled={loading}
               aria-invalid={!!passwordErr}
+            />
+            <SuggestPassword
+              password={password}
+              disabled={loading}
+              onSuggest={pw => {
+                setPassword(pw);
+                setConfirmPassword(pw);
+                setTouched(p => ({ ...p, password: true, confirmPassword: true }));
+              }}
             />
             {touched.password && <PasswordRequirementsChecklist password={password} />}
           </div>

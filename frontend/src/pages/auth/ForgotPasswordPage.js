@@ -5,7 +5,7 @@ import { OTPBoxes } from './OTPBoxes';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../context/AuthContext';
 import { authApi } from '../../api/authApi';
-import { PasswordRequirementsChecklist, isPasswordValid, firstUnmetPasswordRequirement } from './PasswordRequirements';
+import { PasswordRequirementsChecklist, SuggestPassword, isPasswordValid, firstUnmetPasswordRequirement } from './PasswordRequirements';
 import { PasswordInput } from './PasswordInput';
 import s from './Auth.module.css';
 
@@ -198,6 +198,16 @@ export function ForgotPasswordPage() {
               onBlur={() => setPasswordTouched(true)}
               disabled={loading}
               aria-invalid={!!passwordErr}
+            />
+            <SuggestPassword
+              password={newPassword}
+              disabled={loading}
+              onSuggest={pw => {
+                setNewPassword(pw);
+                setConfirmPassword(pw);
+                setPasswordTouched(true);
+                setConfirmTouched(true);
+              }}
             />
             {passwordTouched && <PasswordRequirementsChecklist password={newPassword} />}
           </div>

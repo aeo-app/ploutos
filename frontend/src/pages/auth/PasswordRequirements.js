@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import s from './Auth.module.css';
+import { makeStrongPassword } from './strongPassword';
 
 /**
  * Matches the backend's actual Cognito password policy exactly (see
@@ -39,5 +40,48 @@ export function PasswordRequirementsChecklist({ password }) {
         );
       })}
     </ul>
+  );
+}
+
+/** "Suggest a strong password": fills the password fields through `onSuggest` and shows the password with a Copy button
+ * while the field still holds it. */
+export function SuggestPassword({ password, onSuggest, disabled }) {
+  const [suggested, setSuggested] = useState('');
+  const [copied, setCopied] = useState(false);
+  const showing = !!suggested && suggested === password;
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const suggest = () => {
+    const pw = makeStrongPassword();
+    setSuggested(pw);
+    setCopied(false);
+    onSuggest(pw);
+  };
+
+  // The clipboard is unavailable outside https; the password text is then selected with one click instead.
+  const copy = () => {
+    navigator.clipboard?.writeText(suggested).then(() => setCopied(true), () => {});
+  };
+
+  return (
+    <div className={s.pwSuggest}>
+      <button type="button" className={s.pwSuggestLink} onClick={suggest} disabled={disabled}>
+        {showing ? 'Suggest another password' : 'Suggest a strong password'}
+      </button>
+      {showing && (
+        <div className={s.pwSuggestBox}>
+          <div className={s.pwSuggestRow}>
+            <code className={s.pwSuggestValue}>{suggested}</code>
+            <button type="button" className={s.pwSuggestCopy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+          </div>
+          <div className={s.pwSuggestNote}>Save this password somewhere safe. You will need it to log in.</div>
+        </div>
+      )}
+    </div>
   );
 }
