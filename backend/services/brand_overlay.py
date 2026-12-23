@@ -486,6 +486,10 @@ def footer_lines(brand: dict, mode: int) -> list[tuple[str, str]]:
     return out
 
 
+def designed_footer_height(width: int, height: int) -> int:
+    return max(int(min(width, height) * 0.16), 96)
+
+
 def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: bytes | None, style: int, mode: int, accent: tuple[int, int, int]) -> Image.Image:
     layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     lines = footer_lines(brand, mode)
@@ -493,7 +497,7 @@ def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: byte
     if not lines and not logo:
         return layer
     unit = min(width, height)
-    bh = max(int(unit * 0.16), 96)
+    bh = designed_footer_height(width, height)
     top = height - bh
     draw = ImageDraw.Draw(layer)
     dark, white, navy = (14, 16, 32, 218), (255, 255, 255, 255), (18, 22, 48, 255)

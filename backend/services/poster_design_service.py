@@ -4,14 +4,18 @@ import io
 import logging
 import re
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from services.bedrock_service import TokenUsageTracker, _converse, _parse_json
+from services.brand_overlay import designed_footer_height
 
 logger = logging.getLogger(__name__)
 
 # 4:5 portrait is the largest shape Instagram and Facebook show in the feed.
 FEED_SIZE = (1080, 1350)
+# When the image model can make this exact shape, it draws only the part above the contact bar, so none of its text can end up
+# under the bar and nothing is cut off.
+PICTURE_SIZE = (FEED_SIZE[0], FEED_SIZE[1] - designed_footer_height(*FEED_SIZE))
 
 FORMATS = {
     "photo-panel": "a striking real photograph fills most of the poster; the text sits on a clean panel or on a calm area of the photo",
@@ -34,9 +38,11 @@ def _clean(value, limit: int) -> str:
 
 
 def write_brief(*, company: str, industry: str, market: str, website: str, about: str, caption: str, cta: str,
-                heading: str, subheading: str, visual: str, brand_colour: str, has_photos: bool,
+                heading: str, subheading: str, visual: str, brand_colour: str, has_photos: bool, exact_shape: bool,
                 usage_tracker: TokenUsageTracker | None = None) -> dict:
+    """`exact_shape`: as for image_prompt."""
     formats = "\n".join(f'  - "{k}": {v}' for k, v in FORMATS.items())
+    bar_note = "" if exact_shape else " The bottom fifth stays completely empty (a contact bar goes there), so the button sits above it."
     photos_note = ("The poster must be built around the business's own photographs (they are attached to the image request), "
                    "so describe how to frame and place them rather than inventing a new scene.\n") if has_photos else ""
     prompt = f"""Business: {company or 'the business'}{f' ({industry})' if industry and industry != 'General' else ''}
@@ -61,7 +67,7 @@ Plan ONE finished portrait poster for this post, the way a skilled designer woul
 - "scene": 2 to 4 sentences describing the picture in detail: who is in it (people who fit this market), where (a real place
   that fits this market and business), what they are doing, objects that show this exact service, the camera angle and the light.
   Specific to this business, never generic stock.
-- "layout": at most 2 short sentences on where the headline, picture, points and button sit. The bottom fifth stays completely empty (a contact bar goes there), so the button sits above it.
+- "layout": at most 2 short sentences on where the headline, picture, points and button sit.{bar_note}
 - "style": one sentence on colours (the brand colour as the main accent), typography and mood.
 - Never invent prices, discounts, numbers, client names, awards or reviews that are not in the caption.
 - No phone numbers, emails, web addresses or logos anywhere: they are added separately.
@@ -88,7 +94,17 @@ Return {{"format": "...", "headline": "...", "subline": "...", "points": ["..."]
     return brief
 
 
-def image_prompt(brief: dict, *, company: str, has_photos: bool) -> str:
+EDGE_RULES_EXACT = "- Keep a clear margin around all text: no word touches or runs past an edge of the canvas.\n"
+EDGE_RULES_CROPPED = (
+    "- The top 10% of the canvas will be cut off: fill it with background only.\n"
+    "- The bottom 20% of the canvas will be cut off and covered by a contact bar: fill it with plain, simple background only. "
+    "No text, button, icon or important object there.\n"
+)
+
+
+def image_prompt(brief: dict, *, company: str, has_photos: bool, exact_shape: bool) -> str:
+    """`exact_shape`: the picture is made at PICTURE_SIZE and nothing is cut off or covered; otherwise to_feed_portrait trims
+    its top and bottom and the contact bar covers its lower part."""
     text = [f'Headline: "{brief["headline"]}"']
     if brief["subline"]:
         text.append(f'Subline: "{brief["subline"]}"')
@@ -116,10 +132,8 @@ def image_prompt(brief: dict, *, company: str, has_photos: bool) -> str:
     parts.append("Print exactly this text and no other words. Spell every word exactly as written:\n" + "\n".join(text))
     parts.append(
         "Rules:\n"
-        "- The top 10% of the canvas will be cut off: fill it with background only.\n"
-        "- The bottom 20% of the canvas will be cut off and covered by a contact bar: fill it with plain, simple background only. "
-        "No text, button, icon or important object there.\n"
-        "- All text is large, sharp and easy to read on a phone.\n"
+        + (EDGE_RULES_EXACT if exact_shape else EDGE_RULES_CROPPED)
+        + "- All text is large, sharp and easy to read on a phone.\n"
         "- Never add a logo, a company name, a phone number, an email address, a web address, a watermark or any other words.\n"
         "- People, places and objects look like a real photograph, never a cartoon, an illustration or a 3D render. Small flat icons "
         "and simple graphic shapes are fine."
@@ -127,10 +141,9 @@ def image_prompt(brief: dict, *, company: str, has_photos: bool) -> str:
     return "\n\n".join(parts)
 
 
-def to_feed_portrait(image_bytes: bytes) -> bytes:
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+def _cover(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     w, h = img.size
-    target = FEED_SIZE[0] / FEED_SIZE[1]
+    target = size[0] / size[1]
     if w / h > target:
         nw = round(h * target)
         x = (w - nw) // 2
@@ -139,7 +152,23 @@ def to_feed_portrait(image_bytes: bytes) -> bytes:
         nh = round(w / target)
         y = (h - nh) // 2
         img = img.crop((0, y, w, y + nh))
-    img = img.resize(FEED_SIZE, Image.LANCZOS)
+    return img.resize(size, Image.LANCZOS)
+
+
+def to_feed_portrait(image_bytes: bytes, *, above_bar: bool = False) -> bytes:
+    """`above_bar`: the image is the PICTURE_SIZE part above the contact bar."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+    if above_bar:
+        picture = _cover(img, PICTURE_SIZE)
+        bar = FEED_SIZE[1] - PICTURE_SIZE[1]
+        img = Image.new("RGB", FEED_SIZE)
+        img.paste(picture, (0, 0))
+        # The strip under the bar shows faintly through it, and fully around the floating bar style: a blurred mirror of the
+        # picture's lower edge reads as the scene fading out, with no readable text in it.
+        edge = ImageOps.flip(picture.crop((0, PICTURE_SIZE[1] - bar, FEED_SIZE[0], PICTURE_SIZE[1])))
+        img.paste(edge.filter(ImageFilter.GaussianBlur(bar // 4)), (0, PICTURE_SIZE[1]))
+    else:
+        img = _cover(img, FEED_SIZE)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()

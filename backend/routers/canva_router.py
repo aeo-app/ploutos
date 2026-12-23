@@ -73,7 +73,7 @@ from services.media_upload_service import MediaUploadError, upload_image
 from services import brand_service as brand_svc
 from services.brand_overlay import apply_brand_bar, apply_headline, apply_designed_headline, apply_designed_footer, design_for, accent_for
 from services.openai_image_service import OpenAIImageError
-from services.openai_image_service import generate_scene, edit_image_from_photos, photo_edit_prompt
+from services.openai_image_service import generate_scene, edit_image_from_photos, keeps_exact_shape, photo_edit_prompt
 from services.openai_image_service import generate_image_from_prompt as openai_image
 from services.photo_service import PhotoError, load_photos, company_photo_refs
 from services import poster_design_service as poster_design
@@ -477,6 +477,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
         # (a different one for each poster); otherwise it is made from a professional, realistic photograph.
         photos = company_photo_refs(user_id, seed)
     feed_w, feed_h = poster_design.FEED_SIZE
+    exact = keeps_exact_shape(from_photos=bool(photos))
     brief = None
     try:
         biz = brand.get("business") or {}
@@ -484,19 +485,21 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
             company=req.company_name, industry=req.industry, market=req.market, website=str(brand.get("website") or ""),
             about=" ".join(x for x in (biz.get("title"), biz.get("description")) if x)[:420],
             caption=req.caption, cta=req.cta, heading=heading, subheading=subheading, visual=req.visual_suggestion,
-            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), usage_tracker=TokenUsageTracker(),
+            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), exact_shape=exact, usage_tracker=TokenUsageTracker(),
         )
         logger.info(f"[canva] poster brief for user={user_id} day={req.day_date}: {brief['format']} / {brief['headline']!r}")
     except Exception as e:  # noqa: BLE001
         # The poster is still made without a brief, in the older photo + text box style.
         logger.warning(f"[canva] poster brief failed for user={user_id}, using the photo style: {e}")
+    above_bar = bool(brief) and exact
     try:
         if brief:
-            prompt = poster_design.image_prompt(brief, company=req.company_name, has_photos=bool(photos))
+            pic_w, pic_h = poster_design.PICTURE_SIZE if above_bar else (feed_w, feed_h)
+            prompt = poster_design.image_prompt(brief, company=req.company_name, has_photos=bool(photos), exact_shape=above_bar)
             if photos:
-                image_bytes = edit_image_from_photos(prompt, photos, width=feed_w, height=feed_h)
+                image_bytes = edit_image_from_photos(prompt, photos, width=pic_w, height=pic_h, exact=above_bar)
             else:
-                image_bytes = openai_image(prompt, width=feed_w, height=feed_h, styled=False)
+                image_bytes = openai_image(prompt, width=pic_w, height=pic_h, styled=False, exact=above_bar)
         else:
             scene = brand_svc.build_photo_prompt(req.company_name, req.industry, brand, req.visual_suggestion, req.keywords)
             scene += f"\nPhoto direction: {design['style']}.\n{design['space']}"
@@ -507,7 +510,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
     except OpenAIImageError as e:
         raise HTTPException(status_code=502, detail=f"Could not generate an image for this poster: {e}")
     try:
-        image_bytes = poster_design.to_feed_portrait(image_bytes)
+        image_bytes = poster_design.to_feed_portrait(image_bytes, above_bar=above_bar)
         if not brief:
             image_bytes = apply_designed_headline(image_bytes, heading, subheading, design["layout"], accent)
         image_bytes = apply_designed_footer(image_bytes, brand, logo_bytes, design["footer"], design["footer_text"], accent)
