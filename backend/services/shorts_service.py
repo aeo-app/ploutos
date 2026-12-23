@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from services import brand_service as brand_svc
+from core import languages
 from services import reels_engine
 from services.brand_overlay import accent_for, brand_bar_layer, font, headline_layer
 from services.openai_image_service import OpenAIImageError, generate_scene
@@ -255,11 +256,11 @@ def _generated_scenes(company: str, industry: str, brand: dict, logo: bytes | No
 
 def generate_short(user_id: str, company: str, industry: str, brand: dict, logo: bytes, title: str,
                    visual: str, keywords: list[str] | None = None, photos: list[bytes] | None = None,
-                   heading: str = "", subheading: str = "", text: str = "", voice: str = "", music: bool = True) -> dict:
+                   heading: str = "", subheading: str = "", text: str = "", voice: str = "", music: bool = True, language: str = "") -> dict:
     keywords = keywords or []
     if reels_engine.configured():
         return _voiced_short(user_id, company, industry, brand, logo, title, text or visual, visual, keywords,
-                             photos, heading, subheading, voice, music)
+                             photos, heading, subheading, voice, music, language)
     has_heading = bool((heading or "").strip() or (subheading or "").strip())
     if photos:
         photos = photos[:MAX_PHOTO_SCENES]
@@ -289,18 +290,20 @@ def _scene_jpeg(raw: bytes, real_photo: bool) -> bytes:
 
 def _voiced_short(user_id: str, company: str, industry: str, brand: dict, logo: bytes, title: str, text: str,
                   visual: str, keywords: list[str], photos: list[bytes] | None, heading: str, subheading: str,
-                  voice: str, music: bool) -> dict:
+                  voice: str, music: bool, language: str = "") -> dict:
     real_photos = True
     if not photos:
         photos = company_photo_refs(user_id, title or text or company, count=MAX_PHOTO_SCENES)
     if not photos:
         photos, real_photos = _generated_scenes(company, industry, brand, logo, visual, title, keywords), False
     scenes = [_scene_jpeg(raw, real_photos) for raw in photos[:MAX_PHOTO_SCENES]]
-    script = reels_engine.write_script(company, industry, title, text, keywords)
+    script = reels_engine.write_script(company, industry, title, text, keywords, language)
     try:
-        engine_video = reels_engine.make_video(scenes, script, title, voice, music)
+        engine_video = reels_engine.make_video(scenes, script, title, voice, music, language)
     except reels_engine.ReelsEngineError as e:
         raise ShortError(str(e))
+    if not languages.server_can_draw(language):
+        heading = subheading = ""      # the server's fonts cannot draw this script: the voiceover and the engine's subtitles carry the words
     overlay = _caption_layer("", brand, logo, heading, subheading)
     return _finish_voiced(engine_video, overlay, _end_card(brand, logo, company), scenes[0])
 

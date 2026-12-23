@@ -122,6 +122,7 @@ export const aeoApi = {
   suggestKeywords: (req) => call("POST", "/keywords/suggest", req),
   siteKeywords: (req) => call("POST", "/keywords/site", req),
   // YouTube Shorts (vertical video): generate in the background, or upload your own
+  translatePost: (language, fields) => call("POST", "/translate-post", { language, fields }),
   startShort:  (req) => call("POST", "/short-video", req),
   shortStatus: (id) => call("GET", `/short-video/${encodeURIComponent(id)}`),
   reelOptions: () => call("GET", "/reel-options"),

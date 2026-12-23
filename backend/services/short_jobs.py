@@ -35,6 +35,7 @@ def run_job(user_id: str, job_id: str, params: dict, on_done: Optional[Callable[
             params.get("title") or "", params.get("visual") or params.get("text") or "", params.get("keywords") or [],
             photos=photos, heading=params.get("heading") or "", subheading=params.get("subheading") or "",
             text=params.get("text") or "", voice=params.get("voice") or "", music=params.get("music") is not False,
+            language=params.get("language") or "",
         )
         video_url = upload_video(res["video"], user_id)
         thumb_url = upload_image(res["thumbnail"], "short-thumb.jpg", user_id)

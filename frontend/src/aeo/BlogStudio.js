@@ -3,7 +3,7 @@ import { aeoApi } from '../api/aeoApi';
 import { useApp } from '../context/AppContext';
 import { useAeo } from './AeoContext';
 import { exportMarkdown, exportPdf, exportWord } from './blogExport';
-import { BLOG_TAG, hkey } from './utils';
+import { BLOG_TAG, hkey, CONTENT_LANGUAGES, getSavedLanguage, saveLanguage } from './utils';
 
 /* Blog Topics: pick one target prompt, then see everything for it in one place — its blog topics on the left,
    the chosen blog on the right (read, edit, download, approve). */
@@ -234,6 +234,8 @@ function BlogDoc({ b, draft, prompt, onSave, onApprove, onRequest }) {
 /* ── A topic that has no blog yet ── */
 function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
   const { requirePayment } = useApp();
+  const [lang, setLangState] = useState(getSavedLanguage);
+  const setLang = (v) => { setLangState(v); saveLanguage(v); };
   const [len, setLen] = useState(() => BLOG_LENGTHS.reduce((best, n) => (Math.abs(n - (b.words || 1200)) < Math.abs(best - (b.words || 1200)) ? n : best), 1200));
   useEffect(() => { setLen(BLOG_LENGTHS.reduce((best, n) => (Math.abs(n - (b.words || 1200)) < Math.abs(best - (b.words || 1200)) ? n : best), 1200)); }, [b.k]); // eslint-disable-line
   if (busy) return <Working title={`Writing “${b.title}”`} text="A complete, ready-to-publish blog. This takes about a minute." />;
@@ -265,7 +267,13 @@ function WritePanel({ b, prompt, limited, busy, onWrite, allow }) {
               {BLOG_LENGTHS.map(n => <option key={n} value={n}>{n.toLocaleString()} words (about {readMins(n)} min read)</option>)}
             </select>
           </label>
-          <button type="button" className="ae-btn primary" onClick={() => onWrite(len)} data-testid="write-blog">Write this blog</button>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="ae-note">Language</span>
+            <select className="ae-input" style={{ width: 'auto' }} value={lang} onChange={e => setLang(e.target.value)} aria-label="Language of the blog" data-testid="blog-language">
+              {CONTENT_LANGUAGES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+            </select>
+          </label>
+          <button type="button" className="ae-btn primary" onClick={() => onWrite(len, lang)} data-testid="write-blog">Write this blog</button>
           {allow && <span className="ae-note">{`This uses 1 of your ${allow.limit} blogs for this ${allow.period || 'month'} (${allow.used} written, ${allow.left} left).`}</span>}
         </div>
       )}
@@ -338,10 +346,10 @@ export function BlogStudio({ t }) {
     const d = await loadStrategy(prompt, !!data);   // saved topics come back free; a saved result without topics is made again
     if (d) setBlogState(hkey('gen', 'strategy', prompt), { drafted: true });
   };
-  const write = async (b, len) => {
+  const write = async (b, len, language) => {
     if (data?.limited) return null;
     const words = len || b.words || 1200;
-    const d = await loadBlogDraft(prompt, { ...b, words });
+    const d = await loadBlogDraft(prompt, { ...b, words, language: language || getSavedLanguage() });
     if (d) { setBlogState(b.k, { drafted: true, words }); loadAllow(); }
     return d;
   };
@@ -418,7 +426,7 @@ export function BlogStudio({ t }) {
                         </div>
                       </div>
                     ) : <Working title="Opening your blog" text="One moment…" />)
-                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={(len) => write(sel, len)} allow={allow} />)}
+                  : <WritePanel b={sel} prompt={prompt} limited={!!data?.limited} busy={selBusy} onWrite={(len, language) => write(sel, len, language)} allow={allow} />)}
               </div>
             </div>
           </>

@@ -265,6 +265,7 @@ class AeoBlogDraftRequest(AnalyseRequest):
     type: str = Field(..., max_length=40)
     title: str = Field(..., min_length=3, max_length=300)
     words: int = Field(default=1000, ge=300, le=3000)
+    language: str = Field(default="", max_length=40)   # the language the blog is written in (code or name); empty = English
     refresh: bool = False
     only_saved: bool = False      # open a blog that was already written; never write (or charge for) a new one
 

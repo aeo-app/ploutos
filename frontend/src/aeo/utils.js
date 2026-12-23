@@ -117,6 +117,16 @@ export const PLAN_REEL_PERIOD = { starter: 'month', growth: 'week', scale: 'week
 export const PLAN_COMPETITORS = { starter: 2, growth: 3, scale: 5, agency: 5 };   // competitors the plan covers
 export const competitorLimit = (plan) => PLAN_COMPETITORS[String(plan || '').toLowerCase().replace(/ plan$/, '').trim()] || null;
 export const planWeek = (plan) => PLAN_WEEK[String(plan || '').toLowerCase()] || null;
+/** Languages a customer can pick for posters, reels, captions and blogs (codes match core/languages.py on the server). */
+export const CONTENT_LANGUAGES = [
+  ['en', 'English'], ['hi', 'Hindi'], ['ml', 'Malayalam'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'], ['mr', 'Marathi'],
+  ['bn', 'Bengali'], ['gu', 'Gujarati'], ['ar', 'Arabic'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['pt', 'Portuguese'],
+  ['id', 'Indonesian'], ['ms', 'Malay'], ['zh', 'Chinese (Simplified)'], ['ja', 'Japanese'],
+];
+export const languageName = (code) => (CONTENT_LANGUAGES.find(([c]) => c === code) || CONTENT_LANGUAGES[0])[1];
+/** The language last chosen on this device, so it is still selected on the next visit. */
+export const getSavedLanguage = () => { try { const v = window.localStorage.getItem('aeo_content_lang'); return CONTENT_LANGUAGES.some(([c]) => c === v) ? v : 'en'; } catch (_) { return 'en'; } };
+export const saveLanguage = (v) => { try { window.localStorage.setItem('aeo_content_lang', v); } catch (_) { /* private mode */ } };
 export const isReel = (c, post) => c.id === 'yt' || post?.kind === 'reel';
 export const reelWord = (c) => (c.id === 'yt' ? 'Short' : 'Reel');
 /** Day offset (from the first Monday of the month) of the i-th item of a channel. Calendars made before the weekly plan have no `week`. */

@@ -113,6 +113,7 @@ class GeneratePosterRequest(BaseModel):
     # Optional text printed on the finished image (drawn by the server, so it is spelled exactly as typed).
     heading: str = Field("", max_length=80)
     subheading: str = Field("", max_length=160)
+    language: str = Field("", max_length=40, description="Language the words on the poster are written in (code or name); empty = the caption's own language")
 
 
 class EditInCanvaRequest(BaseModel):

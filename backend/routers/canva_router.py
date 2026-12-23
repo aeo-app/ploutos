@@ -485,7 +485,7 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
             company=req.company_name, industry=req.industry, market=req.market, website=str(brand.get("website") or ""),
             about=" ".join(x for x in (biz.get("title"), biz.get("description")) if x)[:420],
             caption=req.caption, cta=req.cta, heading=heading, subheading=subheading, visual=req.visual_suggestion,
-            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), exact_shape=exact, usage_tracker=TokenUsageTracker(),
+            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), exact_shape=exact, usage_tracker=TokenUsageTracker(), language=req.language,
         )
         logger.info(f"[canva] poster brief for user={user_id} day={req.day_date}: {brief['format']} / {brief['headline']!r}")
     except Exception as e:  # noqa: BLE001

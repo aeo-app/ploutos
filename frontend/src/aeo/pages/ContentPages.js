@@ -17,7 +17,7 @@ import { CompanyPhotos } from '../CompanyPhotos';
 import { ContentStudio } from '../ContentStudio';
 import { BlogStudio } from '../BlogStudio';
 import { MediaOptions, EMPTY_MEDIA, mediaPayload, reelPayload } from '../MediaOptions';
-import { CHANNELS, channelState, hkey, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek, PLAN_REEL_PERIOD } from '../utils';
+import { CHANNELS, channelState, hkey, TINTS, calendarStart, fmtDate, hostOf, isoDate, isReel, reelWord, postStateKey, CALENDAR_PROMPT, dayOffset, addDays, parseIso, dayDiff, fmtWhen, MONTH_DAYS, planWeek, PLAN_REEL_PERIOD, CONTENT_LANGUAGES, languageName, getSavedLanguage, saveLanguage } from '../utils';
 
 
 // Older cached posts (or a model slip) can have an empty visual — derive one from the post so it is never blank.
@@ -357,6 +357,8 @@ function CalendarBlock({ t }) {
   const [wantPosters, setWantPosters] = useState(false);   // a week is created only after a new calendar is made, or when the customer selects Generate
   const [cycleSel, setCycleSel] = useState(null);
   const [weekSel, setWeekSel] = useState(null);
+  const [lang, setLangState] = useState(getSavedLanguage);   // the language posters, reels and their captions are made in
+  const setLang = (v) => { setLangState(v); saveLanguage(v); };
   const setCycleAndWeek = (c) => { setWeekSel(null); setCycleSel(c); };
   const [selKey, setSelKey] = useState(null);
   const [working, setWorking] = useState({});
@@ -456,7 +458,9 @@ function CalendarBlock({ t }) {
       const offset = dayOffset(c, list, i);
       const d = addDays(start, offset);
       const st = saved.post_state[pk(c.id, i)] || {};
-      const p = { c, i, post, d, offset, week: post.week != null ? post.week : Math.min(3, Math.floor(offset / 7)), reel: isReel(c, post), k: pk(c.id, i), st };
+      // In another language the post shows (and posts) its wording in that language; the calendar's own text is never replaced.
+      const shown = lang !== 'en' && st.tr && st.tr.lang === lang && st.tr.fields ? { ...post, ...st.tr.fields } : post;
+      const p = { c, i, post: shown, d, offset, week: post.week != null ? post.week : Math.min(3, Math.floor(offset / 7)), reel: isReel(c, post), k: pk(c.id, i), st };
       all.push(p);
       // The same core content on several platforms is ONE entry on the calendar.
       const gk = post.core != null ? `c${post.core}` : `l${c.id}${i}`;
@@ -492,6 +496,13 @@ function CalendarBlock({ t }) {
 
   const savePost = async (p, fields) => {
     setSavingPost(m => ({ ...m, [p.k]: true }));
+    if (lang !== 'en' && p.st.tr && p.st.tr.lang === lang) {   // editing the wording in this language: kept with it, the original stays as it was
+      const mine = {}; ['text', 'cta', 'tags', 'title'].forEach(f => { if (fields[f] != null) mine[f] = fields[f]; });
+      setPostState(p.k, { tr: { lang, fields: { ...p.st.tr.fields, ...mine } } });
+      setSavingPost(m => { const n = { ...m }; delete n[p.k]; return n; });
+      toast({ type: 'success', message: 'Saved.' });
+      return true;
+    }
     const ok = await editPost(t.active, p.c.id, p.i, fields, cycle);
     setSavingPost(m => { const n = { ...m }; delete n[p.k]; return n; });
     if (ok) toast({ type: 'success', message: 'Saved.' });
@@ -595,22 +606,45 @@ function CalendarBlock({ t }) {
   };
   const bizPayload = () => ({ company_name: state.request.company_name || '', industry: state.request.industry || '', keywords: saved.calendar_keywords || [] });
   /** Every poster and reel carries a main heading and a subheading, written automatically from the post (the calendar writes both with each post). */
-  const posterLines = (p) => {
+  const posterLines = (p, post = p.post) => {
     const words = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().split(' ').slice(0, n).join(' ');
     return {
-      heading: (p.reel ? (p.post.title || '').trim() : '') || (p.post.heading || '').trim() || (p.post.title || '').trim() || words(p.post.text, 7) || brand,
-      subheading: (p.post.subheading || '').trim() || (p.post.cta || '').trim() || brand,
+      heading: (p.reel ? (post.title || '').trim() : '') || (post.heading || '').trim() || (post.title || '').trim() || words(post.text, 7) || brand,
+      subheading: (post.subheading || '').trim() || (post.cta || '').trim() || brand,
     };
+  };
+  /** In another language, the caption, call to action, hashtags and poster words of this post (and of the same post on the other
+   *  platforms, which go out with it) are written in that language first. Saved with the post; the calendar's text is untouched. */
+  const rawPost = (p) => (data.channels[p.c.id] || [])[p.i] || p.post;
+  const translateItem = async (p) => {
+    if (lang === 'en') return null;
+    if (p.st.tr && p.st.tr.lang === lang && p.st.tr.fields) return p.st.tr.fields;
+    const raw = rawPost(p);
+    const src = {};
+    ['text', 'cta', 'tags', 'title', 'heading', 'subheading'].forEach(f => { if (raw[f] && String(raw[f]).trim()) src[f] = String(raw[f]); });
+    if (!Object.keys(src).length) return null;
+    const res = await aeoApi.translatePost(lang, src);
+    const fields = res?.fields || null;
+    if (fields) setPostState(p.k, { tr: { lang, fields } });
+    return fields;
+  };
+  const prepareLanguage = async (p) => {
+    if (lang === 'en') return { post: p.post, language: '' };
+    const g = groups.find(x => x.items.some(i => i.k === p.k));
+    const sibs = g ? g.items.filter(i => i.k !== p.k) : [];
+    const [mine] = await Promise.all([translateItem(p), ...sibs.map(s => translateItem(s).catch(() => null))]);
+    return { post: mine ? { ...rawPost(p), ...mine } : p.post, language: lang };
   };
   const genImage = async (p, brief, quiet) => {
     if (!p.reel && p.st.img) { if (!quiet) toast({ type: 'info', message: 'This poster already has an image. Remove it first if you want a new one.' }); return; }
     if (needBrand()) return;
     setWorking(w => ({ ...w, [p.k]: 'ai' }));
     try {
+      const L = await prepareLanguage(p);
       const res = await canvaApi.generatePoster({
         day_date: `aeo-${isoDate(p.d)}-${p.c.id}`, post_number: 1,
         visual_suggestion: brief || visualOf(p.post, brand),
-        caption: p.post.text.slice(0, 500), cta: p.post.cta || '', ...bizPayload(), market: state.request.market || '', ...mediaPayload(mediaOpts[p.k]), ...posterLines(p),
+        caption: L.post.text.slice(0, 500), cta: L.post.cta || '', ...bizPayload(), market: state.request.market || '', ...mediaPayload(mediaOpts[p.k]), ...posterLines(p, L.post), language: L.language,
       });
       if (res?.poster_image_url) { setPostState(p.k, { img: res.poster_image_url, v: (p.st.v || 0) + 1 }); return res.poster_image_url; }
       else if (!quiet) toast({ type: 'error', message: 'The image service returned no image. Please try again.' });
@@ -623,9 +657,10 @@ function CalendarBlock({ t }) {
     if (needBrand()) return null;
     setWorking(w => ({ ...w, [p.k]: 'vid' }));
     try {
+      const L = await prepareLanguage(p);
       const { job_id } = await aeoApi.startShort({
-        title: p.post.title || '', text: p.post.text.slice(0, 1500), visual: brief || visualOf(p.post, brand), ...bizPayload(), ...mediaPayload(mediaOpts[p.k]), ...posterLines(p),
-        ...reelPayload(mediaOpts[p.k]), day_date: `aeo-${isoDate(p.d)}-${p.c.id}`,
+        title: L.post.title || '', text: L.post.text.slice(0, 1500), visual: brief || visualOf(p.post, brand), ...bizPayload(), ...mediaPayload(mediaOpts[p.k]), ...posterLines(p, L.post),
+        ...reelPayload(mediaOpts[p.k]), day_date: `aeo-${isoDate(p.d)}-${p.c.id}`, language: L.language,
       });
       const until = Date.now() + 9 * 60 * 1000;
       while (Date.now() < until) {
@@ -825,6 +860,13 @@ function CalendarBlock({ t }) {
             {groups.flatMap(g => g.items).find(waitingRecon)?.st.conn_warning || 'A connection needs to be reconnected. Your scheduled posts are saved and will go out after you reconnect.'}
           </div>
         )}
+        <div className="ae-lang" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, margin: '4px 0 10px' }}>
+          <label htmlFor="ae-content-lang" style={{ fontWeight: 700 }}>Language for posters and reels</label>
+          <select id="ae-content-lang" className="ae-input" style={{ width: 'auto' }} value={lang} onChange={e => setLang(e.target.value)} data-testid="content-language">
+            {CONTENT_LANGUAGES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+          </select>
+          <span className="ae-note">{lang === 'en' ? 'New posters and reels are made in English.' : `New posters and reels, their captions and hashtags are written in ${languageName(lang)}. Your calendar's own text stays as it is.`}</span>
+        </div>
         <ol className="ae-howto" data-testid="schedule-note" aria-label="How it works">
           <li><span><b>Generate</b> the week's posters and reels in one go.</span></li>
           <li><span><b>Check</b> each post: the caption, hashtags and image.</span></li>

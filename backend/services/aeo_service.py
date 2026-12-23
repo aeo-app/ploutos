@@ -868,6 +868,9 @@ def generate_aeo_blog_draft(
     req: AeoBlogDraftRequest, usage_tracker: TokenUsageTracker | None = None,
 ) -> AeoBlogDraftResponse:
     words = int(req.words)
+    from core.languages import is_english, name_of
+    lang_rule = "" if is_english(req.language) else (f"\nLANGUAGE: write the ENTIRE blog (intro, every heading and every paragraph) in {name_of(req.language)}, in its own script, as a native speaker would write it, "
+                                                      "not a translation from English. The rules below about tone and stock phrases apply in that language too. The length is counted in words of that language.\n")
     n_sec = max(3, min(9, round(words / 260)))
     prompt = f"""
 Company: {req.company_name}   Website: {req.url}   Market: {req.market}   Industry: {req.industry}
@@ -876,7 +879,7 @@ Target AI prompt: "{req.prompt}"
 Blog type: {req.type}
 Title: "{req.title}"
 Length: AT LEAST {words} words in total (intro and all sections together). Going a little over is fine; falling short is not.
-
+{lang_rule}
 Write the COMPLETE blog post, ready to publish as it stands. Answer the reader's question early and plainly (so an AI engine
 could quote it too), then go deeper the way a good, experienced person in this business would explain it, and end with a natural
 next step.

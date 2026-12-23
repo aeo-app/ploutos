@@ -955,6 +955,45 @@ class SocialPostEdit(BaseModel):
     post: dict
 
 
+class TranslatePostRequest(BaseModel):
+    language: str = Field(..., min_length=2, max_length=40)
+    fields: dict[str, str] = Field(..., description="The post's text, cta, tags, title, heading, subheading (any of them)")
+
+
+@router.get("/languages", summary="The languages posters, reels, captions and blogs can be made in")
+def content_languages(user_id: str = Depends(get_current_user_id)):
+    from core.languages import options
+    return {"languages": options()}
+
+
+@router.post("/translate-post", dependencies=[Depends(paywall_guard)], summary="The wording of one post in another language (the saved calendar is not changed)")
+def translate_post(req: TranslatePostRequest, user_id: str = Depends(get_current_user_id)):
+    """Used when a customer picks a language for posters and reels: the caption, call to action, hashtags and the words that go on the
+    poster or reel are written in that language first, so the poster, the reel and the text that is posted with them all match.
+    Nothing is saved to the calendar here: the customer's original wording stays as it was."""
+    import json as _json
+    from core.languages import is_english, name_of
+    from services.bedrock_service import _converse, _parse_json
+    src = {k: v.strip()[:3000] for k, v in req.fields.items() if k in ("text", "cta", "tags", "title", "heading", "subheading") and v and v.strip()}
+    if not src or is_english(req.language):
+        return {"fields": src, "language": "en" if is_english(req.language) else req.language}
+    prompt = f"""Rewrite this social media post in {name_of(req.language)}. Write it the way a native speaker would post it, not word for word.
+Keep the company name, brand names, web addresses, phone numbers, emails and numbers exactly as they are. Keep the meaning, the offer and the call to action.
+"tags" are hashtags: keep them as hashtags separated by spaces (no spaces inside one), written in {name_of(req.language)} where that is natural. Do not add anything that is not in the original.
+Return ONE JSON object with exactly the same keys and nothing else.
+
+{_json.dumps(src, ensure_ascii=False)}"""
+    try:
+        data = _parse_json(_converse("You translate marketing posts for small businesses. Reply with valid JSON only.", prompt, max_tokens=1800))
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[aeo] translate-post failed for user={user_id}: {e}")
+        raise HTTPException(status_code=502, detail="Could not write this post in that language right now. Please try again.")
+    out = {k: str(data.get(k) or "").strip() for k in src}
+    if not all(out.get(k) for k in src):
+        raise HTTPException(status_code=502, detail="Could not write this post in that language right now. Please try again.")
+    return {"fields": out, "language": req.language}
+
+
 @router.put("/social-post", summary="Customer edits one post (caption, hashtags, call to action, image brief…)")
 def edit_social_post(req: SocialPostEdit, user_id: str = Depends(get_current_user_id)):
     key = _social_key(req.prompt, not is_user_paid(user_id), req.cycle)
@@ -996,6 +1035,7 @@ class ShortRequest(BaseModel):
     day_date: str = Field(default="", max_length=60)        # the calendar day this reel is for ("aeo-YYYY-MM-DD-yt"): reels are limited per week by plan
     voice: str = Field(default="", max_length=60)
     music: bool = True
+    language: str = Field(default="", max_length=40)       # the language of the voiceover and subtitles (code or name); empty = English
 
 
 @router.get("/reel-options", summary="Whether reels get a voiceover, and the voices to choose from")
@@ -1153,11 +1193,21 @@ def write_state(patch: AeoStatePatch, user_id: str = Depends(get_current_user_id
             # Only the few fields the UI uses, with bounded sizes — this is user-writable storage.
             allowed = {"drafted": bool, "approved": bool, "pending": bool, "words": int, "img": str, "v": int, "published": bool, "pub_at": str, "vid": str, "vthumb": str,
                        # Scheduling details of a calendar post: kept, so the date and time chosen with "Schedule post" are not wiped on the next save.
-                       "sched_id": str, "sched_at": str, "needs_reconnect": bool, "conn_warning": str}
+                       "sched_id": str, "sched_at": str, "needs_reconnect": bool, "conn_warning": str,
+                       "tr": dict}      # tr: the post's wording in the language chosen for posters and reels (the calendar's own text is never replaced)
             cleaned = {}
             for k, v in list(changes[key].items())[:2000]:
                 if isinstance(v, dict):
                     cleaned[str(k)[:420]] = {f: v[f] for f, t in allowed.items() if f in v and isinstance(v[f], t) and (f not in ("img", "vid", "vthumb") or len(v[f]) <= 600) and (f not in ("pub_at", "sched_at", "sched_id") or len(v[f]) <= 64) and (f != "conn_warning" or len(v[f]) <= 300)}
+            for k, v in cleaned.items():
+                if "tr" in v:
+                    t = v["tr"]
+                    fl = t.get("fields") if isinstance(t, dict) else None
+                    if isinstance(fl, dict) and isinstance(t.get("lang"), str) and t["lang"] and len(t["lang"]) <= 40:
+                        v["tr"] = {"lang": t["lang"], "fields": {f: str(x)[:3000] for f, x in fl.items()
+                                                                  if f in ("text", "cta", "tags", "title", "heading", "subheading") and isinstance(x, str)}}
+                    else:
+                        v.pop("tr")
             # Fields owned by our team can't be set (or wiped) from the user's side.
             existing = state.get(key) or {}
             for k, v in existing.items():

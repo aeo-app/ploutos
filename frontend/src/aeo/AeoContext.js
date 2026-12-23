@@ -7,6 +7,7 @@ import { aeoApi } from '../api/aeoApi';
 import { seoApi, isActingAs } from '../api/seoApi';
 import { usePayment } from '../context/PaymentContext';
 import { pageKey } from './pageTemplates';
+import { getSavedLanguage } from './utils';
 
 const Ctx = createContext(null);
 const EMPTY = { custom_prompts: [], custom_competitors: [], hidden_competitors: [], hidden_prompts: [], selected_prompts: [], social_links: {}, blog_state: {}, post_state: {}, calendar_keywords: [], custom_blog_topics: [], company_photos: [], calendar_start: '', brand: {} };
@@ -320,7 +321,7 @@ export function AeoProvider({ children }) {
   useEffect(() => { if (contentsLoaded) loadContents(); }, [isPaid, passActive]); // eslint-disable-line
 
   const loadBlogDraft = (prompt, topic, refresh) =>
-    generate('blog', `${prompt}|${topic.title}`, { prompt, type: topic.type, title: topic.title, words: topic.words || 1000 }, aeoApi.blogDraft, refresh);
+    generate('blog', `${prompt}|${topic.title}`, { prompt, type: topic.type, title: topic.title, words: topic.words || 1000, language: (topic.language === undefined ? getSavedLanguage() : topic.language) === 'en' ? '' : (topic.language === undefined ? getSavedLanguage() : topic.language) }, aeoApi.blogDraft, refresh);
   /** Opens a blog that was already written. Never writes (or charges for) a new one: returns null if it isn't saved, false if it is already opening. */
   const openBlogDraft = useCallback(async (prompt, topic) => {
     const key = `${prompt}|${topic.title}`;

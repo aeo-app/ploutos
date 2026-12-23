@@ -39,12 +39,16 @@ def _clean(value, limit: int) -> str:
 
 def write_brief(*, company: str, industry: str, market: str, website: str, about: str, caption: str, cta: str,
                 heading: str, subheading: str, visual: str, brand_colour: str, has_photos: bool, exact_shape: bool,
-                usage_tracker: TokenUsageTracker | None = None) -> dict:
+                usage_tracker: TokenUsageTracker | None = None, language: str = "") -> dict:
     """`exact_shape`: as for image_prompt."""
     formats = "\n".join(f'  - "{k}": {v}' for k, v in FORMATS.items())
     bar_note = "" if exact_shape else " The bottom fifth stays completely empty (a contact bar goes there), so the button sits above it."
     photos_note = ("The poster must be built around the business's own photographs (they are attached to the image request), "
                    "so describe how to frame and place them rather than inventing a new scene.\n") if has_photos else ""
+    from core.languages import is_english, name_of
+    lang_rule = (f"- Write every word on the poster (headline, subline, points and button) in {name_of(language)}, in its own script, spelled correctly and naturally, "
+                 "the way a native speaker would write it on a real poster. The picture description below stays in English.") if not is_english(language) \
+        else "- Write every word on the poster in the same language as the caption."
     prompt = f"""Business: {company or 'the business'}{f' ({industry})' if industry and industry != 'General' else ''}
 Market: {market or 'not given'}   Website: {website or 'not given'}
 What the business does: {about or 'not given'}
@@ -56,7 +60,7 @@ Suggested subheading: {subheading or 'not given'}
 Picture idea: {visual[:500]}
 {photos_note}
 Plan ONE finished portrait poster for this post, the way a skilled designer would build it in Canva.
-- Write every word on the poster in the same language as the caption.
+{lang_rule}
 - "format": the one that suits this message best:
 {formats}
 - "headline": at most 7 words, punchy, based on the suggested heading.
