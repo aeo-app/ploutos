@@ -3,6 +3,7 @@ import { adminApi, adminAeoApi } from '../api/adminApi';
 import { withTokenExpiry } from '../api/authApi';
 import { useAuth } from '../context/AuthContext';
 import { Card, Badge, SectionHeader, Empty, ErrorCard, SkeletonCard, StatTile } from '../components/ui/UI';
+import { CanvaReelsCard } from './adminAeo/CanvaReelsCard';
 import s from './AdminDashboardPage.module.css';
 
 /**
@@ -125,6 +126,8 @@ export function AdminDashboardPage({ onSelectUser, onReview }) {
             <StatTile icon="👤" label="Registered users" value={totalUsers} />
             <StatTile icon="💳" label="Paid accounts" value={totalPaid} color="var(--c-success)" />
           </div>
+
+          <CanvaReelsCard />
 
           {attention.length > 0 && (
             <Card className={s.companyCard} style={{ marginBottom: 16, borderColor: '#fde68a' }}>

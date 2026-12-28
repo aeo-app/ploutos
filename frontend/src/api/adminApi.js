@@ -70,6 +70,10 @@ async function uploadReq(path, file, fields) {
 
 export const adminApi = {
   listUsers: () => req("GET", "/admin/users"),
+  // The one company Canva account that makes every customer's reels.
+  canvaReelsStatus: () => req("GET", "/admin/canva-reels"),
+  connectCanvaReels: () => req("POST", "/admin/canva-reels/connect"),
+  disconnectCanvaReels: () => req("POST", "/admin/canva-reels/disconnect"),
   // Permanent: removes the user's database records, S3 files and Cognito account. The server also requires confirm=true.
   deleteUser: (userId) => req("DELETE", `/admin/users/${encodeURIComponent(userId)}?confirm=true`),
   setAdmin: (userId, isAdmin) => req("POST", `/admin/users/${encodeURIComponent(userId)}/set-admin`, { is_admin: isAdmin }),
