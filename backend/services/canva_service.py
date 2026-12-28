@@ -92,13 +92,13 @@ def generate_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def build_authorize_url(state: str, code_challenge: str) -> str:
+def build_authorize_url(state: str, code_challenge: str, scopes: str = SCOPES) -> str:
     _require_config()
     params = {
         "response_type": "code",
         "client_id": CANVA_CLIENT_ID,
         "redirect_uri": CANVA_REDIRECT_URI,
-        "scope": SCOPES,
+        "scope": scopes,
         "state": state,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",

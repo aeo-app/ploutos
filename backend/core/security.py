@@ -310,6 +310,17 @@ def _groups_from_authorization(authorization: Optional[str]) -> list[str]:
     return payload.get("cognito:groups") or []
 
 
+def email_from_authorization(authorization: Optional[str]) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        return ""
+    token = authorization.removeprefix("Bearer ").strip()
+    try:
+        payload = _stub_decode(token) if SKIP_AUTH else _decode_token(token)
+    except HTTPException:
+        return ""
+    return str(payload.get("email") or "")
+
+
 def require_admin(
     user_id: str = Depends(get_signed_in_person_id),         # the person, never the owner a team member works for
     authorization: Optional[str] = Header(None, alias="Authorization"),

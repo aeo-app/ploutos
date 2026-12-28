@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from services import brand_service as brand_svc
 from core import languages
-from services import reels_engine
+from services import canva_reels, reels_engine
 from services.brand_overlay import accent_for, brand_bar_layer, font, headline_layer
 from services.openai_image_service import OpenAIImageError, generate_scene
 from services.photo_service import company_photo_refs
@@ -258,9 +258,18 @@ def generate_short(user_id: str, company: str, industry: str, brand: dict, logo:
                    visual: str, keywords: list[str] | None = None, photos: list[bytes] | None = None,
                    heading: str = "", subheading: str = "", text: str = "", voice: str = "", music: bool = True, language: str = "") -> dict:
     keywords = keywords or []
-    if reels_engine.configured():
-        return _voiced_short(user_id, company, industry, brand, logo, title, text or visual, visual, keywords,
-                             photos, heading, subheading, voice, music, language)
+    use_canva = canva_reels.ready(language)
+    if use_canva or reels_engine.configured():
+        scenes = _reel_scenes(user_id, company, industry, brand, logo, title, text or visual, visual, keywords, photos)
+        if use_canva:
+            try:
+                return _canva_short(user_id, company, industry, brand, logo, title, text or visual, keywords, scenes,
+                                    heading, subheading, voice, music)
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"[shorts] Canva reel failed for user={user_id}, using the backup reel maker: {type(e).__name__}: {e}")
+        if reels_engine.configured():
+            return _voiced_short(company, industry, brand, logo, title, text or visual, keywords,
+                                 scenes, heading, subheading, voice, music, language)
     has_heading = bool((heading or "").strip() or (subheading or "").strip())
     if photos:
         photos = photos[:MAX_PHOTO_SCENES]
@@ -288,15 +297,26 @@ def _scene_jpeg(raw: bytes, real_photo: bool) -> bytes:
     return buf.getvalue()
 
 
-def _voiced_short(user_id: str, company: str, industry: str, brand: dict, logo: bytes, title: str, text: str,
-                  visual: str, keywords: list[str], photos: list[bytes] | None, heading: str, subheading: str,
-                  voice: str, music: bool, language: str = "") -> dict:
+def _reel_scenes(user_id: str, company: str, industry: str, brand: dict, logo: bytes, title: str, text: str,
+                 visual: str, keywords: list[str], photos: list[bytes] | None) -> list[bytes]:
     real_photos = True
     if not photos:
         photos = company_photo_refs(user_id, title or text or company, count=MAX_PHOTO_SCENES)
     if not photos:
         photos, real_photos = _generated_scenes(company, industry, brand, logo, visual, title, keywords), False
-    scenes = [_scene_jpeg(raw, real_photos) for raw in photos[:MAX_PHOTO_SCENES]]
+    return [_scene_jpeg(raw, real_photos) for raw in photos[:MAX_PHOTO_SCENES]]
+
+
+def _canva_short(user_id: str, company: str, industry: str, brand: dict, logo: bytes, title: str, text: str,
+                 keywords: list[str], scenes: list[bytes], heading: str, subheading: str, voice: str, music: bool) -> dict:
+    made = canva_reels.make(user_id=user_id, company=company, industry=industry, brand=brand, logo=logo, title=title,
+                            text=text, keywords=keywords, scenes=scenes, heading=heading, subheading=subheading,
+                            voice=voice, music=music)
+    return _finish_canva(made["video"], made["voice"], made["song"], _end_card(brand, logo, company or made["company"]))
+
+
+def _voiced_short(company: str, industry: str, brand: dict, logo: bytes, title: str, text: str, keywords: list[str],
+                  scenes: list[bytes], heading: str, subheading: str, voice: str, music: bool, language: str = "") -> dict:
     script = reels_engine.write_script(company, industry, title, text, keywords, language)
     try:
         engine_video = reels_engine.make_video(scenes, script, title, voice, music, language)
@@ -320,6 +340,15 @@ def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, f, max_w: int, max_lines: 
     if cur:
         lines.append(cur)
     return lines[:max_lines]
+
+
+def _font_that_fits(draw: ImageDraw.ImageDraw, text: str, size: int, max_w: int, smallest: int = 30):
+    """Long email addresses and websites shrink to stay on the card instead of running off its edges."""
+    f = font(size)
+    while size > smallest and draw.textlength(text, font=f) > max_w:
+        size -= 2
+        f = font(size)
+    return f
 
 
 def _end_card(brand: dict, logo: bytes | None, company: str) -> Image.Image:
@@ -350,7 +379,7 @@ def _end_card(brand: dict, logo: bytes | None, company: str) -> Image.Image:
         rows.append(([str(brand["phone"]).strip()], phone_font, 14))
     for value in (str(brand.get("email") or "").strip(), site):
         if value:
-            rows.append(([value], line_font, 12))
+            rows.append(([value], _font_that_fits(draw, value, line_font.size, max_w), 12))
     address = " ".join(str(brand.get("address") or "").split())
     if address:
         rows.append((_wrap_lines(draw, address, addr_font, max_w, 3), addr_font, 10))
@@ -419,6 +448,63 @@ def _finish_voiced(engine_video: bytes, overlay: Image.Image, end_card: Image.Im
     buf = io.BytesIO()
     thumb.convert("RGB").resize((540, 960), Image.LANCZOS).save(buf, format="JPEG", quality=85)
     return {"video": video, "thumbnail": buf.getvalue(), "duration": round(main_seconds + END_CARD_SECONDS, 1)}
+
+
+CANVA_VOICE_DELAY = 0.4
+CANVA_MUSIC_VOLUME = 0.15
+CANVA_AUDIO_FADE = 1.0
+MAX_VOICE_TEMPO = 1.25
+THUMB_AT_SECONDS = 7.5          # inside scene 2, the first scene with words on screen
+
+
+def _finish_canva(canva_video: bytes, voice_mp3: bytes, song: str, end_card: Image.Image) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        src, vo, end, out, thumb = (os.path.join(tmp, n) for n in ("canva.mp4", "voice.mp3", "end.png", "reel.mp4", "thumb.jpg"))
+        with open(src, "wb") as f:
+            f.write(canva_video)
+        with open(vo, "wb") as f:
+            f.write(voice_mp3)
+        end_card.save(end)
+        main = probe(src)["duration"]
+        if main <= 0:
+            raise ShortError("Canva returned a video we could not read.")
+        total = main + END_CARD_SECONDS
+        room = main - CANVA_VOICE_DELAY - CANVA_AUDIO_FADE
+        spoken = probe(vo)["duration"]
+        tempo = min(spoken / room, MAX_VOICE_TEMPO) if spoken > room > 0 else 1.0
+        fmt = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo"
+        delay = int(CANVA_VOICE_DELAY * 1000)
+        voice_chain = f"[1:a]{fmt}{f',atempo={tempo:.3f}' if tempo > 1 else ''},adelay={delay}|{delay}"
+        tail = (f"atrim=0:{main:.3f},afade=t=out:st={max(main - CANVA_AUDIO_FADE, 0):.2f}:d={CANVA_AUDIO_FADE},"
+                f"apad=whole_dur={total:.3f}[a]")
+        end_input = 3 if song else 2
+        # The end card is laid over a held last frame instead of joined with concat: concat with a silent end
+        # segment failed at random ("Invalid data found") when several reels were made at the same time.
+        graph = [
+            f"[0:v]scale={W}:{H},setsar=1,fps={FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration={END_CARD_SECONDS}[mainx]",
+            f"[{end_input}:v]scale={W}:{H},setsar=1,fps={FPS},format=yuv420p,fade=t=in:st=0:d={END_CARD_FADE},setpts=PTS+{main:.3f}/TB[end]",
+            f"[mainx][end]overlay=0:0:enable='gte(t,{main:.3f})':eof_action=pass,format=yuv420p[v]",
+        ]
+        inputs = ["-i", src, "-i", vo]
+        if song:
+            inputs += ["-i", song]
+            graph += [f"{voice_chain}[vo]", f"[2:a]{fmt},volume={CANVA_MUSIC_VOLUME},atrim=0:{main + 1:.2f}[bg]",
+                      f"[vo][bg]amix=inputs=2:duration=longest:normalize=0,{tail}"]
+        else:
+            graph.append(f"{voice_chain},{tail}")
+        inputs += ["-loop", "1", "-t", f"{END_CARD_SECONDS}", "-i", end]
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(graph),
+               "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
+        _run(cmd, "Adding the voiceover, music and contact card")
+        _run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{min(THUMB_AT_SECONDS, main / 2):.2f}", "-i", src,
+              "-frames:v", "1", "-vf", "scale=540:960", "-q:v", "3", thumb], "Making the reel thumbnail")
+        with open(out, "rb") as f:
+            video = f.read()
+        with open(thumb, "rb") as f:
+            thumbnail = f.read()
+    return {"video": video, "thumbnail": thumbnail, "duration": round(total, 1)}
 
 
 def _scene_from_photo(img: Image.Image, w: int, h: int, anchor: float = 0.42) -> Image.Image:
