@@ -1717,12 +1717,37 @@ def _aeo_content_sk(kind: str, key: str) -> str:
     return f"AEO_CONTENT#{kind}#{hashlib.sha1(key.strip().lower().encode('utf-8')).hexdigest()[:20]}"
 
 
+def _own_media_only(user_id: str, state: dict) -> dict:
+    """A calendar post's picture, reel or cover must come from THIS account's own upload folder. A link that points into
+    another customer's folder (left there by an old mix-up) is dropped when the state is read, so no screen, publisher or
+    generator ever sees it; the saved record is cleaned the next time the state is saved. An Agency's extra domains use
+    ids like <main id>::ws2, so the check is on the main id. Links that are not our uploads (no /uploads/) are left alone."""
+    owner = str(user_id or "").split("::")[0]
+    ps = state.get("post_state")
+    if not owner or not isinstance(ps, dict):
+        return state
+    fixed = None
+    for key, ent in ps.items():
+        if not isinstance(ent, dict):
+            continue
+        bad = [f for f in ("img", "vid", "vthumb")
+               if isinstance(ent.get(f), str) and "/uploads/" in ent[f]
+               and not ent[f].split("/uploads/", 1)[1].split("/", 1)[0].startswith(owner)]
+        if bad:
+            if fixed is None:
+                fixed = dict(ps)
+            fixed[key] = {f: v for f, v in ent.items() if f not in bad and not (f == "v" and not ent.get("team"))}
+    if fixed is not None:
+        state = {**state, "post_state": fixed}
+    return state
+
+
 def get_aeo_state(user_id: str) -> dict:
     table = _get_table()
     try:
         item = table.get_item(Key={"PK": _pk(user_id), "SK": _aeo_state_sk()}).get("Item")
         state = _from_dynamo(item.get("state")) if item else None
-        return {**{k: (v.copy() if hasattr(v, "copy") else v) for k, v in _AEO_DEFAULT_STATE.items()}, **(state or {})}
+        return _own_media_only(user_id, {**{k: (v.copy() if hasattr(v, "copy") else v) for k, v in _AEO_DEFAULT_STATE.items()}, **(state or {})})
     except ClientError as e:
         logger.error(f"[dynamo] get_aeo_state failed: {e.response['Error']}")
         raise

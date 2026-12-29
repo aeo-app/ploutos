@@ -281,12 +281,14 @@ function pickEven(list, n) {
   return idx.map(i => list[i]);
 }
 
-/** Creates one week of posters and reels (as many as the plan includes), with a progress card. Runs when the customer asks, or right after a new calendar is made. */
+/** Creates one week of posters and reels (as many as the plan includes), with a progress card. Runs only when the customer selects Generate: a new calendar never starts it on its own. */
 function AutoWeekRun({ groups, ready, pstat, week, genImage, genReel, setPostStates, toast, onDone }) {
   const [prog, setProg] = useState(null);   // { done, total, stopping }
   const running = useRef(false);
   // Stop starts nothing new; what is already being made finishes and is saved (the AI cannot be called back, and its credit is used).
   const stopRef = useRef(false);
+  // Leaving the screen (for example switching customer in Customer view) starts nothing more. Separate from the effect below, which re-runs while posters are made.
+  useEffect(() => () => { stopRef.current = true; }, []);
   useEffect(() => {
     if (!ready || running.current || !pstat) return;
     const pass = pstat.pass_remaining || {};
@@ -354,7 +356,7 @@ function CalendarBlock({ t }) {
   const [calFilter, setCalFilter] = useState('all');
   const [exporting, setExporting] = useState(null);   // { done, total } while the month is being written to a Word file
   const [pstat, setPstat] = useState(null);   // can posters be created for this month, and when does the next generation open
-  const [wantPosters, setWantPosters] = useState(false);   // a week is created only after a new calendar is made, or when the customer selects Generate
+  const [wantPosters, setWantPosters] = useState(false);   // a week is created only when the customer selects Generate
   const [cycleSel, setCycleSel] = useState(null);
   const [weekSel, setWeekSel] = useState(null);
   const [lang, setLangState] = useState(getSavedLanguage);   // the language posters, reels and their captions are made in
@@ -411,7 +413,7 @@ function CalendarBlock({ t }) {
   const refreshPstat = () => aeoApi.posterStatus(absWeek).then(setPstat).catch(() => {});
   useEffect(() => { setPstat(null); if (data) refreshPstat(); }, [absWeek, !!data]); // eslint-disable-line
   const retry = useAutoLoad('social', key, !!data, () => loadSocial(t.active, false, cycle));
-  const buildCalendar = () => { setWantPosters(true); retry(); };
+  const buildCalendar = () => retry();     // making the calendar writes the text only: posters and reels are made with Generate week
   // Remember the day month 1 began, so the calendar carries on from there in later months.
   useEffect(() => { if (content.social[t.active] && !saved.calendar_start && setCalendarStart) setCalendarStart(isoDate(start0)); }, [!!content.social[t.active], saved.calendar_start]); // eslint-disable-line
 
@@ -443,7 +445,7 @@ function CalendarBlock({ t }) {
   }
 
   if (!data) return busy['social|' + key]
-    ? <Generating title="Writing your social media calendar" text="This takes a minute or two. Your posters are created right after." steps={CAL_STEPS} />
+    ? <Generating title="Writing your social media calendar" text="This takes a minute or two. Posters and reels are made week by week with the Generate button." steps={CAL_STEPS} />
     : !ranked.length ? <><BrandKitGate /><RankFirst /></>
     : <><BrandKitGate /><CompanyPhotos /><Retry title="Social media calendar" text={`Create your 4-week calendar from the ${ranked.length} keyword${ranked.length > 1 ? 's' : ''} you ranked. ${planLine} We write each one once, then adapt the caption, hashtags and format for Facebook, Instagram, LinkedIn and Google Business. The reels also go to YouTube as Shorts. Posters and reels are then created one week at a time, up to what your plan includes, each poster with a heading, a subheading, your logo and contact details. You can create one calendar a month.`} label="Generate social media calendar" onRetry={buildCalendar} /></>;
 

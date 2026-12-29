@@ -1208,8 +1208,20 @@ def write_state(patch: AeoStatePatch, user_id: str = Depends(get_current_user_id
                                                                   if f in ("text", "cta", "tags", "title", "heading", "subheading") and isinstance(x, str)}}
                     else:
                         v.pop("tr")
-            # Fields owned by our team can't be set (or wiped) from the user's side.
+            # A picture or video that is new or changed must live in THIS account's own upload folder: another customer's file is refused
+            # (a screen that kept running for a different customer must not be able to hand its pictures to this one). Ones already saved
+            # are left alone. An Agency's extra domains use ids like <main id>::ws2, so the check is on the main id.
             existing = state.get(key) or {}
+            owner = user_id.split("::")[0]
+            for k, v in cleaned.items():
+                before = existing.get(k) or {}
+                for f in ("img", "vid", "vthumb"):
+                    url = v.get(f) or ""
+                    if url and url != before.get(f) and "/uploads/" in url:
+                        folder = url.split("/uploads/", 1)[1].split("/", 1)[0]
+                        if not folder.startswith(owner):
+                            v.pop(f)
+            # Fields owned by our team can't be set (or wiped) from the user's side.
             for k, v in existing.items():
                 if not isinstance(v, dict):
                     continue

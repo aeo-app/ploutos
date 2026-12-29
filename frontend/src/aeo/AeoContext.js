@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { withTokenExpiry } from '../api/authApi';
 import { historyApi } from '../api/historyApi';
 import { aeoApi } from '../api/aeoApi';
-import { seoApi, isActingAs } from '../api/seoApi';
+import { seoApi, isActingAs, getActAs } from '../api/seoApi';
 import { usePayment } from '../context/PaymentContext';
 import { pageKey } from './pageTemplates';
 import { getSavedLanguage } from './utils';
@@ -16,6 +16,12 @@ export function AeoProvider({ children }) {
   const { state, runApi, toast, requirePayment } = useApp();
   const { goScreen, logout } = useAuth();
   const { isPaid, passActive } = usePayment();
+  // Everything saved from this screen belongs to the customer it was opened for (Customer view). If another customer is selected
+  // meanwhile, or the screen has closed, a late save is dropped instead of being written into the wrong account.
+  const openedFor = useRef(getActAs());
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const sameCustomer = () => alive.current && getActAs() === openedFor.current;
   const unlocked = isPaid || passActive;       // a subscription or the one-time Starter Pass: the full results
   const promptCap = isPaid ? 20 : passActive ? 5 : 20;
   const rawAnalysis = state.results.aeoPrompts || null;
@@ -135,6 +141,7 @@ export function AeoProvider({ children }) {
   }, [refreshTeamWork]);
 
   const patch = useCallback(async (changes) => {
+    if (!sameCustomer()) return;
     const before = savedRef.current;
     setSaved(s => ({ ...s, ...changes }));
     try {
@@ -416,7 +423,7 @@ export function AeoProvider({ children }) {
     mapLatest.current[field] = merged;
     savedRef.current = { ...savedRef.current, [field]: merged };
     setSaved(s => ({ ...s, [field]: merged }));
-    mapChain.current = mapChain.current.then(() => withTokenExpiry(aeoApi.putState({ [field]: mapLatest.current[field] }), { goScreen, logout }))
+    mapChain.current = mapChain.current.then(() => (sameCustomer() ? withTokenExpiry(aeoApi.putState({ [field]: mapLatest.current[field] }), { goScreen, logout }) : null))
       .catch(e => { if (e.code !== 'TokenExpired') toast({ type: 'error', message: e.message || 'Could not save that change.' }); });
     return mapChain.current;
   };
