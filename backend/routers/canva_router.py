@@ -25,6 +25,7 @@ from fastapi.responses import RedirectResponse
 from core.security import get_current_user_id, get_real_user_id, require_admin
 from core.workspaces import owner_of
 from services import activity_service as activity
+from services import canva_reels
 from services import poster_weeks
 from core.paywall import paywall_guard
 from db import (
@@ -91,6 +92,7 @@ router = APIRouter(prefix="/api/v1/canva", tags=["Canva"])
 # FRONTEND_URL.
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 FRONTEND_RETURN_PATH = f"{FRONTEND_URL}/?canva="
+COMPANY_RETURN_PATH = f"{FRONTEND_URL}/?canva_company="
 
 
 def _record_to_poster_response(item: Optional[dict]) -> PosterResponse:
@@ -192,12 +194,14 @@ async def callback(
     # ones that never reach it. Handling all of this here means every
     # outcome — success, Canva-reported error, or a malformed callback —
     # ends the same way: a clean redirect back to the frontend.
+    # The company Canva account (connected from the admin dashboard) comes back through this same address.
+    return_path = COMPANY_RETURN_PATH if canva_reels.is_company_state(state) else FRONTEND_RETURN_PATH
     if error or not code or not state:
         logger.warning(
             f"[canva] OAuth callback incomplete or errored: error={error!r}, "
             f"error_description={error_description!r}, code_present={bool(code)}, state_present={bool(state)}"
         )
-        return RedirectResponse(url=f"{FRONTEND_RETURN_PATH}error")
+        return RedirectResponse(url=f"{return_path}error")
     try:
         user_id, sep, _ = state.partition(":")
         if not sep or not user_id:
@@ -207,6 +211,9 @@ async def callback(
             raise HTTPException(status_code=400, detail="Unknown or expired OAuth state")
 
         tokens = exchange_code_for_tokens(code, pkce["code_verifier"])
+        if pkce.get("purpose") == "company":
+            canva_reels.finish_connect(tokens, user_id, str(pkce.get("email") or ""))
+            return RedirectResponse(url=f"{COMPANY_RETURN_PATH}connected")
         expires_at = (
             datetime.now(timezone.utc).timestamp() + tokens.get("expires_in", 4 * 3600)
         )
@@ -226,7 +233,7 @@ async def callback(
         # at this backend URL, which is much harder to make sense of and
         # leaves no way back into the app without manually re-navigating.
         logger.error(f"[canva] OAuth callback failed: {e}", exc_info=True)
-        return RedirectResponse(url=f"{FRONTEND_RETURN_PATH}error")
+        return RedirectResponse(url=f"{return_path}error")
 
 
 @router.get("/status", response_model=CanvaStatusResponse, summary="Is Canva connected for this account?")

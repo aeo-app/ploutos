@@ -813,7 +813,7 @@ def _poster_sk(poster_id: str) -> str:
     return f"POSTER#{poster_id}"
 
 
-def save_canva_pkce(user_id: str, state: str, code_verifier: str) -> None:
+def save_canva_pkce(user_id: str, state: str, code_verifier: str, purpose: str = "", email: str = "") -> None:
     """Short-lived — the code_verifier must survive the round-trip to Canva's
     authorize page and back to /callback, but isn't needed after that."""
     table = _get_table()
@@ -826,6 +826,10 @@ def save_canva_pkce(user_id: str, state: str, code_verifier: str) -> None:
         "created_at": _now_iso(),
         "expires_at": int((datetime.now(timezone.utc) + timedelta(minutes=10)).timestamp()),
     }
+    if purpose:
+        item["purpose"] = purpose
+    if email:
+        item["email"] = email
     try:
         table.put_item(Item=_to_dynamo(item))
     except ClientError as e:
@@ -885,6 +889,102 @@ def delete_canva_connection(user_id: str) -> None:
     except ClientError as e:
         logger.error(f"[dynamo] delete_canva_connection failed: {e.response['Error']}")
         raise
+
+
+# The company's own Canva account, used to make every customer's reels. One record for the whole app, plus one
+# record per customer for the Canva folder their reels are saved in.
+_COMPANY_CANVA_PK = "CANVA_COMPANY"
+_COMPANY_CANVA_SK = "CONNECTION"
+
+
+def get_company_canva() -> Optional[dict]:
+    resp = _get_table().get_item(Key={"PK": _COMPANY_CANVA_PK, "SK": _COMPANY_CANVA_SK}, ConsistentRead=True)
+    item = resp.get("Item")
+    return _from_dynamo(item) if item else None
+
+
+def save_company_canva(*, access_token: str, refresh_token: str, expires_at: int, canva_user_id: str,
+                       connected_by: str, connected_by_email: str = "") -> None:
+    _get_table().put_item(Item=_to_dynamo({
+        "PK": _COMPANY_CANVA_PK,
+        "SK": _COMPANY_CANVA_SK,
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "expires_at": int(expires_at),
+        "canva_user_id": canva_user_id,
+        "connected_by": connected_by,
+        "connected_by_email": connected_by_email,
+        "connected_at": _now_iso(),
+    }))
+    logger.info(f"[dynamo] company Canva connected by user={connected_by}")
+
+
+def claim_company_canva_refresh(holder: str, now: int, hold_seconds: int) -> bool:
+    """Only one server may use the refresh token at a time: Canva accepts each refresh token once."""
+    try:
+        _get_table().update_item(
+            Key={"PK": _COMPANY_CANVA_PK, "SK": _COMPANY_CANVA_SK},
+            UpdateExpression="SET refresh_lock_until = :until, refresh_lock_by = :holder",
+            ConditionExpression="attribute_exists(PK) AND (attribute_not_exists(refresh_lock_until) OR refresh_lock_until < :now)",
+            ExpressionAttributeValues={":until": now + hold_seconds, ":holder": holder, ":now": now},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def save_company_canva_tokens(*, old_refresh_token: str, access_token: str, refresh_token: str, expires_at: int) -> bool:
+    """False when the connection was replaced or removed while the refresh ran."""
+    try:
+        _get_table().update_item(
+            Key={"PK": _COMPANY_CANVA_PK, "SK": _COMPANY_CANVA_SK},
+            UpdateExpression="SET access_token = :a, refresh_token = :r, expires_at = :e, refreshed_at = :t "
+                             "REMOVE refresh_lock_until, refresh_lock_by, problem",
+            ConditionExpression="refresh_token = :old",
+            ExpressionAttributeValues={":a": access_token, ":r": refresh_token, ":e": int(expires_at),
+                                       ":t": _now_iso(), ":old": old_refresh_token},
+        )
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def release_company_canva_refresh(problem: str = "") -> None:
+    expr = "REMOVE refresh_lock_until, refresh_lock_by"
+    values = {}
+    if problem:
+        expr = "SET problem = :p, problem_at = :t " + expr
+        values = {":p": problem[:300], ":t": _now_iso()}
+    try:
+        _get_table().update_item(
+            Key={"PK": _COMPANY_CANVA_PK, "SK": _COMPANY_CANVA_SK}, UpdateExpression=expr,
+            ConditionExpression="attribute_exists(PK)", **({"ExpressionAttributeValues": values} if values else {}),
+        )
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
+def delete_company_canva() -> None:
+    _get_table().delete_item(Key={"PK": _COMPANY_CANVA_PK, "SK": _COMPANY_CANVA_SK})
+    logger.info("[dynamo] company Canva disconnected")
+
+
+def get_company_canva_folder(key: str) -> Optional[dict]:
+    resp = _get_table().get_item(Key={"PK": _COMPANY_CANVA_PK, "SK": f"FOLDER#{key}"})
+    item = resp.get("Item")
+    return _from_dynamo(item) if item else None
+
+
+def save_company_canva_folder(key: str, folder_id: str, name: str, canva_user_id: str) -> None:
+    _get_table().put_item(Item=_to_dynamo({
+        "PK": _COMPANY_CANVA_PK, "SK": f"FOLDER#{key}", "folder_id": folder_id, "name": name,
+        "canva_user_id": canva_user_id, "created_at": _now_iso(),
+    }))
 
 
 # ── Social publishing connections (Facebook, Instagram, LinkedIn, Google
