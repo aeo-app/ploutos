@@ -475,32 +475,51 @@ async def generate_poster(req: GeneratePosterRequest, user_id: str = Depends(get
     seed = f"{user_id}|{req.day_date}|{heading}"
     design = design_for(seed, user_id, req.day_date)
     accent = accent_for(seed, logo_bytes)
-    try:
-        photos = load_photos(req.photo_urls, user_id)
-    except PhotoError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    if not photos:
-        # No photos chosen for this poster: build it from the customer's real company photos when they have uploaded any
-        # (a different one for each poster); otherwise it is made from a professional, realistic photograph.
-        photos = company_photo_refs(user_id, seed)
+    biz = brand.get("business") or {}
+    about = " ".join(x for x in (biz.get("title"), biz.get("description")) if x)[:420]
+    humor = None
+    if req.style == "humor":
+        try:
+            humor = poster_design.write_humor_brief(
+                company=req.company_name, industry=req.industry, market=req.market, about=about, caption=req.caption,
+                visual=req.visual_suggestion, usage_tracker=TokenUsageTracker(), language=req.language,
+            )
+            logger.info(f"[canva] meme brief for user={user_id} day={req.day_date}: {humor['format']} / {humor['headline']!r}")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[canva] meme brief failed for user={user_id}, making the usual poster: {e}")
+    if humor:
+        # A meme is drawn with its own original characters, so the customer's photos are not used.
+        photos = []
+    else:
+        try:
+            photos = load_photos(req.photo_urls, user_id)
+        except PhotoError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if not photos:
+            # No photos chosen for this poster: build it from the customer's real company photos when they have uploaded any
+            # (a different one for each poster); otherwise it is made from a professional, realistic photograph.
+            photos = company_photo_refs(user_id, seed)
     feed_w, feed_h = poster_design.FEED_SIZE
     exact = keeps_exact_shape(from_photos=bool(photos))
-    brief = None
-    try:
-        biz = brand.get("business") or {}
-        brief = poster_design.write_brief(
-            company=req.company_name, industry=req.industry, market=req.market, website=str(brand.get("website") or ""),
-            about=" ".join(x for x in (biz.get("title"), biz.get("description")) if x)[:420],
-            caption=req.caption, cta=req.cta, heading=heading, subheading=subheading, visual=req.visual_suggestion,
-            brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), exact_shape=exact, usage_tracker=TokenUsageTracker(), language=req.language,
-        )
-        logger.info(f"[canva] poster brief for user={user_id} day={req.day_date}: {brief['format']} / {brief['headline']!r}")
-    except Exception as e:  # noqa: BLE001
-        # The poster is still made without a brief, in the older photo + text box style.
-        logger.warning(f"[canva] poster brief failed for user={user_id}, using the photo style: {e}")
+    brief = humor
+    if not brief:
+        try:
+            brief = poster_design.write_brief(
+                company=req.company_name, industry=req.industry, market=req.market, website=str(brand.get("website") or ""),
+                about=about, caption=req.caption, cta=req.cta, heading=heading, subheading=subheading, visual=req.visual_suggestion,
+                brand_colour=poster_design.colour_hex(accent), has_photos=bool(photos), exact_shape=exact, usage_tracker=TokenUsageTracker(), language=req.language,
+            )
+            logger.info(f"[canva] poster brief for user={user_id} day={req.day_date}: {brief['format']} / {brief['headline']!r}")
+        except Exception as e:  # noqa: BLE001
+            # The poster is still made without a brief, in the older photo + text box style.
+            logger.warning(f"[canva] poster brief failed for user={user_id}, using the photo style: {e}")
     above_bar = bool(brief) and exact
     try:
-        if brief:
+        if humor:
+            pic_w, pic_h = poster_design.PICTURE_SIZE if above_bar else (feed_w, feed_h)
+            image_bytes = openai_image(poster_design.humor_image_prompt(humor, company=req.company_name, exact_shape=above_bar),
+                                       width=pic_w, height=pic_h, styled=False, exact=above_bar)
+        elif brief:
             pic_w, pic_h = poster_design.PICTURE_SIZE if above_bar else (feed_w, feed_h)
             prompt = poster_design.image_prompt(brief, company=req.company_name, has_photos=bool(photos), exact_shape=above_bar)
             if photos:

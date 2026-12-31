@@ -80,6 +80,8 @@ export function ForgotPasswordPage() {
     } catch (err) {
       if (err.code === 'UserNotFoundException') {
         setError('No account found with this email.');
+      } else if (err.code === 'UserNotConfirmedException') {
+        setError('This email is not verified yet. Sign in with your email and password, and we will help you verify it first.');
       } else if (err.code === 'LimitExceededException' || err.code === 'TooManyRequestsException') {
         setError('Too many attempts. Please wait a few minutes and try again.');
       } else if (err.code === 'NetworkError') {

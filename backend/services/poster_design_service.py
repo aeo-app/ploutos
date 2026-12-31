@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+from datetime import date
 
 from PIL import Image, ImageFilter, ImageOps
 
@@ -141,6 +142,131 @@ def image_prompt(brief: dict, *, company: str, has_photos: bool, exact_shape: bo
         "- Never add a logo, a company name, a phone number, an email address, a web address, a watermark or any other words.\n"
         "- People, places and objects look like a real photograph, never a cartoon, an illustration or a 3D render. Small flat icons "
         "and simple graphic shapes are fine."
+    )
+    return "\n\n".join(parts)
+
+
+HUMOR_FORMATS = {
+    "two-panel-twist": "two stacked panels with the same characters: the top panel sets something up, the bottom panel reveals the "
+                       "funny twist (like the classic 'I love X!' / 'Me too!' meme, where the bottom panel shows they mean very different things)",
+    "goals-vs-reality": "two stacked panels, each under a short bold label on a plain white band: the top panel shows the impressive "
+                        "goal or expectation, the bottom panel the shabby, funny reality",
+    "panic-vs-calm": "two stacked panels: in the top panel one character is clearly overwhelmed (sinking, buried in paperwork, "
+                     "surrounded by alarms), in the bottom panel another character is completely calm and relaxed",
+    "think-vs-actually": "two stacked panels under the labels 'What <people> think I do' and 'What I actually do': a glamorous "
+                         "picture on top, the unglamorous truth below",
+    "nobody-me": "one picture under a two-line caption in the style 'Nobody: / <role> at <moment>:', showing the character doing "
+                 "something over the top",
+    "one-liner": "one funny scene with one bold caption, like a classic single-picture meme",
+}
+_ONE_PANEL = {"nobody-me", "one-liner"}
+
+_HUMOR_SYSTEM = """You are the social media lead at a marketing agency, known for smart, relatable industry memes that people
+share with "so true" comments. Your jokes are kind and clever, never mean or offensive. Respond with ONLY valid JSON:
+no markdown, no commentary."""
+
+
+def write_humor_brief(*, company: str, industry: str, market: str, about: str, caption: str, visual: str,
+                      usage_tracker: TokenUsageTracker | None = None, language: str = "") -> dict:
+    formats = "\n".join(f'  - "{k}": {v}' for k, v in HUMOR_FORMATS.items())
+    from core.languages import is_english, name_of
+    lang_rule = (f"- Write every word on the meme in {name_of(language)}, in its own script, the way a native speaker would joke. "
+                 "Scenes and characters stay in English.") if not is_english(language) \
+        else "- Write every word on the meme in the same language as the caption."
+    # Without the date the AI jokes about deadlines that have already passed as if they were still coming.
+    today = date.today().strftime("%d %B %Y")
+    prompt = f"""Business: {company or 'the business'}{f' ({industry})' if industry and industry != 'General' else ''}
+Market: {market or 'not given'}
+What the business does: {about or 'not given'}
+Today's date: {today}
+Topic of this post (its caption): {caption[:900]}
+Picture idea from the calendar: {visual[:400]}
+
+Plan ONE funny meme-style image about this topic for the people this business serves. They should recognise their own
+work life in it and laugh. It is not an advert: the business's logo is added under the image separately.
+{lang_rule}
+- "format": the one that makes the joke land best:
+{formats}
+- "title": an optional short label above the image, at most 6 words (like "FinCrime / Compliance:"); "" when not needed.
+  For "goals-vs-reality" put the two labels in the panels' "text" instead.
+- "panels": {'1 panel for "nobody-me" and "one-liner", 2 panels for the others'}. Each panel: "text" (at most 8 words, the words
+  printed on that panel) and "scene" (1 to 2 sentences: who, where, doing what, with what facial expression).
+- "characters": one sentence describing the original characters, so they look the same in every panel (people who fit this market).
+- "look": "photo" (like a still from a film) or "cartoon" (a clean, bold comic drawing): whichever suits the joke.
+- The joke is about a real, everyday pain, habit or irony of this industry, taken from the post's topic, told from the
+  point of view of the people who do this work. It must be genuinely funny: irony, exaggeration or a twist. A plain statement,
+  a tip, a "before / after using our product" message or anything that sounds like marketing is not a joke.
+- The kind of humour that works (examples from real posts people loved: never reuse them, write a new joke):
+  * Two people, top panel: "I love AML!" / "Me too!". Bottom panel: one thinks of KYC, sanctions screening and SAR reports,
+    the other of shell companies, offshore accounts and crypto mixers.
+  * "Compliance Team Goals" over a sleek sports car, "Compliance Team Resources" over a tiny battered old car.
+  * Top, sinking in water: "We can't afford to hire more AML analysts!". Bottom, relaxing: "Spends $5M on AI that still needs human review."
+- First think of three different jokes, then return only the funniest one. If someone in this industry would not smile, it is not good enough.
+- Mention the business by name at most once, only if it makes the joke better (for example the calm one uses it). Never a sales line.
+- Never real people, celebrities, film or TV characters, or copies of famous meme pictures: original characters only.
+- No other company's name, product or logo. No prices, numbers, statistics or client names that are not in the caption.
+- Nothing about race, religion, gender, politics, disasters, illness or death; no swearing; never mock customers or suggest breaking the law.
+
+Return {{"format": "...", "title": "...", "panels": [{{"text": "...", "scene": "..."}}], "characters": "...", "look": "photo"}}"""
+    data = _parse_json(_converse(_HUMOR_SYSTEM, prompt, max_tokens=900, usage_tracker=usage_tracker))
+    if not isinstance(data, dict):
+        raise ValueError("the meme brief was not a JSON object")
+    fmt = data.get("format") if data.get("format") in HUMOR_FORMATS else "two-panel-twist"
+    raw = data.get("panels") if isinstance(data.get("panels"), list) else []
+    panels = []
+    for item in raw[: 1 if fmt in _ONE_PANEL else 2]:
+        if isinstance(item, dict):
+            text, scene = _clean(item.get("text"), 70), _clean(item.get("scene"), 450)
+            if text and scene:
+                panels.append({"text": text, "scene": scene})
+    if not panels or (fmt not in _ONE_PANEL and len(panels) < 2):
+        raise ValueError("the meme brief had too few panels")
+    title = _clean(data.get("title"), 50)
+    return {
+        "format": fmt,
+        "title": title,
+        "panels": panels,
+        "characters": _clean(data.get("characters"), 300),
+        "look": "cartoon" if str(data.get("look")).lower() == "cartoon" else "photo",
+        # Lets the shared poster log line and record show what this one says.
+        "headline": title or panels[0]["text"],
+    }
+
+
+def humor_image_prompt(brief: dict, *, company: str, exact_shape: bool) -> str:
+    look = ("a clean, bold cartoon or comic illustration with simple shapes and very expressive faces"
+            if brief["look"] == "cartoon" else
+            "like a still from a film: real-looking people with very expressive faces, natural light")
+    parts = [
+        f"Create a funny, meme-style social media image for the followers of {company or 'a business'}, portrait format. "
+        "It must look like a popular meme people share on LinkedIn and Instagram: simple, bold and instantly readable, never like an advert.",
+        f"Meme format: {HUMOR_FORMATS[brief['format']]}.",
+        f"Look: {look}.",
+    ]
+    if brief["characters"]:
+        parts.append(f"Characters (the same people wherever they appear): {brief['characters']}")
+    text = []
+    if brief["title"]:
+        parts.append("Across the top: a plain white band with the title in bold black letters.")
+        text.append(f'Title: "{brief["title"]}"')
+    names = ["Top panel", "Bottom panel"] if len(brief["panels"]) > 1 else ["Picture"]
+    where = ("Its text is a label on a plain white band above the panel, in bold black letters."
+             if brief["format"] == "goals-vs-reality" else
+             "Its text sits in a rounded black box with bold white letters, placed where it never covers a face.")
+    for name, panel in zip(names, brief["panels"]):
+        scene = panel["scene"].rstrip()
+        parts.append(f"{name}: {scene}{'' if scene.endswith(('.', '!', '?')) else '.'} {where}")
+        text.append(f'{name} text: "{panel["text"]}"')
+    if len(brief["panels"]) > 1:
+        parts.append("The two panels are stacked and split by a thin white line, filling the canvas edge to edge.")
+    parts.append("Print exactly this text and no other words. Spell every word exactly as written:\n" + "\n".join(text))
+    parts.append(
+        "Rules:\n"
+        + (EDGE_RULES_EXACT if exact_shape else EDGE_RULES_CROPPED)
+        + "- All text is large, sharp and easy to read on a phone.\n"
+        "- Never add a logo, a phone number, an email address, a web address, a watermark or any other words.\n"
+        "- Original characters only: never a real person, a celebrity, a film or TV character, or a copy of a famous meme picture.\n"
+        "- No real brand names or logos on cars, products, screens or clothes."
     )
     return "\n\n".join(parts)
 

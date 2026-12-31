@@ -515,6 +515,18 @@ def forgot_password(email: str) -> dict:
     """
     _require_config()
     client = _get_client()
+    # The app client hides unknown users (Cognito "prevent user existence errors"), so forgot_password reports a code
+    # as sent for any email. Sign-up already tells people an email is taken, so saying so here gives nothing away.
+    try:
+        status = client.admin_get_user(UserPoolId=POOL_ID, Username=email).get("UserStatus")
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "UserNotFoundException":
+            raise CognitoError("UserNotFoundException", "No account found with this email.")
+        # Can't tell (for example a missing permission): carry on as before rather than block a real customer.
+        logger.warning(f"[cognito] forgot_password could not look up {email}: {e}")
+        status = None
+    if status == "UNCONFIRMED":
+        raise CognitoError("UserNotConfirmedException", "This email is not verified yet.")
     try:
         resp = client.forgot_password(
             ClientId=CLIENT_ID,

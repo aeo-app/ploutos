@@ -165,6 +165,7 @@ function MediaStep({ p, word, fallback, has, working, locked, lockText, lockButt
   const dirty = txt.trim() !== saved;
   const thing = p.reel ? word : 'image';
   const making = working === 'ai' || working === 'vid';
+  const [fun, setFun] = useState(false);   // this one poster as a funny meme instead of the professional design
   const save = async () => { setSaving(true); await onSaveBrief(txt.trim()); setSaving(false); };
   const upload = allowUpload && (
     <UploadButton label={has ? 'Replace with your own' : p.reel ? `Upload your own ${word}` : 'Upload your own image'} busyLabel="Uploading…"
@@ -199,6 +200,14 @@ function MediaStep({ p, word, fallback, has, working, locked, lockText, lockButt
         </div>
       )}
       {!locked && media}
+      {!locked && !p.reel && (
+        <div className="ae-step-btns" role="group" aria-label="Poster style" data-testid="poster-style">
+          <span className="ae-note">Style:</span>
+          <button type="button" className={`ae-btn sm${!fun ? ' good' : ''}`} aria-pressed={!fun} disabled={!!working} onClick={() => setFun(false)}>Professional</button>
+          <button type="button" className={`ae-btn sm${fun ? ' good' : ''}`} aria-pressed={fun} disabled={!!working} onClick={() => setFun(true)} data-testid="style-fun">😄 Funny meme</button>
+          {fun && <span className="ae-note">A meme about this post's topic, with your logo and contact bar. It is drawn fresh, so your photos are not used.</span>}
+        </div>
+      )}
       {locked ? (
         <div className="ae-cs-lock" data-testid="media-locked">
           <span>{lockText}</span>
@@ -206,7 +215,7 @@ function MediaStep({ p, word, fallback, has, working, locked, lockText, lockButt
         </div>
       ) : (
         <div className="ae-step-btns">
-          <button type="button" className="ae-btn primary sm" data-testid="gen-image" disabled={!!working || dirty || !txt.trim()} title={dirty ? 'Save your changes first' : undefined} onClick={() => onGenerate(saved)}>
+          <button type="button" className="ae-btn primary sm" data-testid="gen-image" disabled={!!working || dirty || !txt.trim()} title={dirty ? 'Save your changes first' : undefined} onClick={() => onGenerate(saved, fun ? 'humor' : '')}>
             {making ? (p.reel ? `Creating your ${word}… (a few minutes)` : 'Generating…') : p.reel ? `🎬 Generate ${word}` : '✨ Generate image'}
           </button>
           {upload}
@@ -357,6 +366,9 @@ function CalendarBlock({ t }) {
   const [exporting, setExporting] = useState(null);   // { done, total } while the month is being written to a Word file
   const [pstat, setPstat] = useState(null);   // can posters be created for this month, and when does the next generation open
   const [wantPosters, setWantPosters] = useState(false);   // a week is created only when the customer selects Generate
+  const [askStyle, setAskStyle] = useState(false);   // Generate Week was clicked: choosing how this week's posters look
+  // The style chosen for this week's posters. Mix alternates professional and funny, so the week has both.
+  const weekStyle = useRef({ style: 'pro', n: 0 });
   const [cycleSel, setCycleSel] = useState(null);
   const [weekSel, setWeekSel] = useState(null);
   const [lang, setLangState] = useState(getSavedLanguage);   // the language posters, reels and their captions are made in
@@ -412,6 +424,7 @@ function CalendarBlock({ t }) {
   const nextDateText = longDate((pstat && parseIso(pstat.next_available)) || addDays(weekStart, 7));
   const refreshPstat = () => aeoApi.posterStatus(absWeek).then(setPstat).catch(() => {});
   useEffect(() => { setPstat(null); if (data) refreshPstat(); }, [absWeek, !!data]); // eslint-disable-line
+  useEffect(() => { setAskStyle(false); }, [absWeek]);   // the style question belongs to the week it was asked for
   const retry = useAutoLoad('social', key, !!data, () => loadSocial(t.active, false, cycle));
   const buildCalendar = () => retry();     // making the calendar writes the text only: posters and reels are made with Generate week
   // Remember the day month 1 began, so the calendar carries on from there in later months.
@@ -637,7 +650,7 @@ function CalendarBlock({ t }) {
     const [mine] = await Promise.all([translateItem(p), ...sibs.map(s => translateItem(s).catch(() => null))]);
     return { post: mine ? { ...rawPost(p), ...mine } : p.post, language: lang };
   };
-  const genImage = async (p, brief, quiet) => {
+  const genImage = async (p, brief, quiet, style) => {
     if (!p.reel && p.st.img) { if (!quiet) toast({ type: 'info', message: 'This poster already has an image. Remove it first if you want a new one.' }); return; }
     if (needBrand()) return;
     setWorking(w => ({ ...w, [p.k]: 'ai' }));
@@ -647,6 +660,7 @@ function CalendarBlock({ t }) {
         day_date: `aeo-${isoDate(p.d)}-${p.c.id}`, post_number: 1,
         visual_suggestion: brief || visualOf(p.post, brand),
         caption: L.post.text.slice(0, 500), cta: L.post.cta || '', ...bizPayload(), market: state.request.market || '', ...mediaPayload(mediaOpts[p.k]), ...posterLines(p, L.post), language: L.language,
+        ...(style === 'humor' ? { style: 'humor' } : {}),
       });
       if (res?.poster_image_url) { setPostState(p.k, { img: res.poster_image_url, v: (p.st.v || 0) + 1 }); return res.poster_image_url; }
       else if (!quiet) toast({ type: 'error', message: 'The image service returned no image. Please try again.' });
@@ -738,7 +752,16 @@ function CalendarBlock({ t }) {
     return list.some(x => x.k === p.k) ? list : [p, ...list];
   };
   const weekGroups = groups.filter(g => g.items[0].week === weekIn);
-  const startWeek = () => { if (!brandKit.complete) { toast({ type: 'info', message: 'Complete your Brand kit on the Dashboard first, so every poster carries your logo and contact details.' }); return; } setWantPosters(true); };
+  const genWeekPoster = (p, brief, quiet) => {
+    const { style } = weekStyle.current;
+    const n = weekStyle.current.n++;
+    return genImage(p, brief, quiet, style === 'fun' || (style === 'mix' && n % 2 === 1) ? 'humor' : '');
+  };
+  const runWeek = (style) => { weekStyle.current = { style, n: 0 }; setAskStyle(false); setWantPosters(true); };
+  const startWeek = () => {
+    if (!brandKit.complete) { toast({ type: 'info', message: 'Complete your Brand kit on the Dashboard first, so every poster carries your logo and contact details.' }); return; }
+    if (nP > 0) setAskStyle(true); else runWeek('pro');   // only reels left: nothing to choose
+  };
   const manualOnly = (p) => p.reel && (p.c.id === 'li' || p.c.id === 'gbp');
 
   // What this week can still create: the plan's own numbers, plus a Starter Pass on a free account.
@@ -848,7 +871,7 @@ function CalendarBlock({ t }) {
     <>
       <div ref={brandRef}><BrandKitGate /></div>
       <CompanyPhotos compact />
-      <AutoWeekRun groups={weekGroups} week={absWeek} pstat={pstat} ready={wantPosters && !!brandKit.complete && !!data && savedLoaded && !!pstat && (pstat.can_generate || pstat.can_generate_reels)} onDone={() => { setWantPosters(false); refreshPstat(); }} genImage={genImage} genReel={genShort} setPostStates={setPostStates} toast={toast} />
+      <AutoWeekRun groups={weekGroups} week={absWeek} pstat={pstat} ready={wantPosters && !!brandKit.complete && !!data && savedLoaded && !!pstat && (pstat.can_generate || pstat.can_generate_reels)} onDone={() => { setWantPosters(false); refreshPstat(); }} genImage={genWeekPoster} genReel={genShort} setPostStates={setPostStates} toast={toast} />
       <section className="ae-card ae-calcard">
         <div className="ae-calhead">
           <div className="ae-col" style={{ gap: 4 }}><span className="ae-eyebrow p">Social media calendar</span><h2 className="lg">{fmtDate(start, { day: 'numeric', month: 'short' })} – {fmtDate(addDays(start, MONTH_DAYS - 1), { day: 'numeric', month: 'short', year: 'numeric' })}</h2></div>
@@ -905,6 +928,19 @@ function CalendarBlock({ t }) {
             <>
               <div className="ae-genbox-t"><b>Week {weekIn + 1}</b><span>{pstat.reason}</span></div>
               <button type="button" className="ae-btn primary" data-testid="gen-posters" onClick={() => requirePayment('aeoSocial')}>Upgrade to continue</button>
+            </>
+          ) : pstat && nP + nR > 0 && askStyle && !wantPosters ? (
+            <>
+              <div className="ae-genbox-t" data-testid="week-style">
+                <b>How should Week {weekIn + 1}'s posters look?</b>
+                <span>Professional: designed posters with a heading, points and a button. Funny memes: relatable jokes about your industry that people like to share, with your logo. Mix: half of each. {nR ? 'Reels are made the usual way.' : ''}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="ae-btn primary" onClick={() => runWeek('pro')} data-testid="week-pro">Professional</button>
+                <button type="button" className="ae-btn primary" onClick={() => runWeek('fun')} data-testid="week-fun">😄 Funny memes</button>
+                <button type="button" className="ae-btn primary" onClick={() => runWeek('mix')} data-testid="week-mix">Mix of both</button>
+                <button type="button" className="ae-btn" onClick={() => setAskStyle(false)}>Cancel</button>
+              </div>
             </>
           ) : pstat && nP + nR > 0 ? (
             <>
@@ -1063,7 +1099,7 @@ function CalendarBlock({ t }) {
                       locked={!!lockGen} lockText={lockGen} lockButton={noGeneration ? 'See plans' : 'Upgrade'} onUnlock={() => requirePayment('aeoSocial')}
                       allowUpload={!noGeneration}
                       onSaveBrief={(v) => savePost(p, { visual: v })}
-                      onGenerate={(v) => (p.reel ? genShort(p, v) : genImage(p, v))}
+                      onGenerate={(v, s) => (p.reel ? genShort(p, v) : genImage(p, v, false, s))}
                       onUpload={(f) => (p.reel ? uploadShort(p, f) : upload(p, f))}
                       onDownload={() => (p.reel ? downloadShort(p) : downloadPostImage(p))}
                       extra={reusable(p).length > 0 && <button type="button" className="ae-btn sm" title={`Use this ${p.reel ? 'video' : 'image'} on ${reusable(p).map(q => q.c.name).join(', ')}`} onClick={() => reuseMedia(p)} data-testid="reuse-all">↔ Use on all platforms ({reusable(p).map(q => q.c.name).join(', ')})</button>}
