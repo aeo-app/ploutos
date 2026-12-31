@@ -114,6 +114,7 @@ class GeneratePosterRequest(BaseModel):
     heading: str = Field("", max_length=80)
     subheading: str = Field("", max_length=160)
     language: str = Field("", max_length=40, description="Language the words on the poster are written in (code or name); empty = the caption's own language")
+    style: str = Field("", max_length=20, description='"humor" = a funny, meme-style poster; anything else = the usual professional design')
 
 
 class EditInCanvaRequest(BaseModel):

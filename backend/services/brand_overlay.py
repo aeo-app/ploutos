@@ -93,6 +93,7 @@ def brand_bar_layer(width: int, height: int, brand: dict, logo_bytes: bytes | No
     draw.rectangle([0, top, width, top + max(3, bh // 28)], fill=(79, 70, 229, 255))
 
     x = pad
+    right_edge = width - pad
     inner_h = bh - 2 * pad
     if logo:
         # Logo sits on a white rounded tile so dark or transparent logos stay visible.
@@ -105,11 +106,12 @@ def brand_bar_layer(width: int, height: int, brand: dict, logo_bytes: bytes | No
         tile = Image.new("RGBA", (tile_w, tile_h), (0, 0, 0, 0))
         ImageDraw.Draw(tile).rounded_rectangle([0, 0, tile_w - 1, tile_h - 1], radius=max(8, tile_h // 8), fill=(255, 255, 255, 255))
         tile.alpha_composite(logo.resize((nw, nh), Image.LANCZOS), (10, 10))
-        layer.alpha_composite(tile, (x, top + (bh - tile_h) // 2))
-        x += tile_w + pad
+        # Logo on the right, contact details on the left (same as the designed poster footers).
+        layer.alpha_composite(tile, (right_edge - tile_w, top + (bh - tile_h) // 2))
+        right_edge -= tile_w + pad
 
     if lines:
-        avail = width - x - pad
+        avail = right_edge - x
         n = len(lines)
         line_h = inner_h / max(n, 1)
         base = int(min(line_h * 0.74, unit * 0.07))
@@ -121,10 +123,7 @@ def brand_bar_layer(width: int, height: int, brand: dict, logo_bytes: bytes | No
         total = sum(f.size * 1.25 for f in fonts)
         y = top + (bh - total) / 2
         for t, f in zip(lines, fonts):
-            tw = draw.textlength(t, font=f)
-            # Right-align when there's a logo (text block hugs the right edge), else left.
-            tx = width - pad - tw if logo else x
-            draw.text((tx, y), t, font=f, fill=(255, 255, 255, 255))
+            draw.text((x, y), t, font=f, fill=(255, 255, 255, 255))
             y += f.size * 1.25
     return layer
 
@@ -529,6 +528,7 @@ def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: byte
     inner_top = top + pad if style != 3 else top + int(bh * 0.18)
     inner_h = (height - top) - 2 * pad if style != 3 else (bot - top) - int(bh * 0.2)
     x = x_left
+    right_edge = width - x_left
     if logo:
         lw, lh = logo.size
         max_w, max_h = int(width * 0.27), max(inner_h, 20)
@@ -539,12 +539,14 @@ def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: byte
         ImageDraw.Draw(tile).rounded_rectangle([0, 0, tile_w - 1, tile_h - 1], radius=max(8, tile_h // (8 if style != 3 else 2)), fill=(255, 255, 255, 255))
         tile.alpha_composite(logo.resize((nw, nh), Image.LANCZOS), (10, 10))
         ty = inner_top + (inner_h - tile_h) // 2 if style != 4 else top + (bh - tile_h) // 2
+        # Logo goes on the right so the contact details lead on the left, where the eye starts (the customer's choice).
         if style == 4:   # logo on a white panel that reaches the edge of the poster
-            draw.rectangle([0, top, tile_w + 2 * pad, height], fill=(255, 255, 255, 255)); layer.alpha_composite(tile, (pad, ty)); x = tile_w + 3 * pad
+            panel_w = tile_w + 2 * pad
+            draw.rectangle([width - panel_w, top, width, height], fill=(255, 255, 255, 255)); layer.alpha_composite(tile, (width - pad - tile_w, ty))
+            right_edge = width - panel_w - pad
         else:
-            layer.alpha_composite(tile, (x, ty)); x += tile_w + pad
+            layer.alpha_composite(tile, (right_edge - tile_w, ty)); right_edge -= tile_w + pad
     if lines:
-        right_edge = (width - x_left) if style != 3 else (width - x_left)
         avail = right_edge - x
         n = len(lines)
         base = int(min(inner_h / max(n, 1) * 0.74, unit * 0.068))
@@ -558,11 +560,11 @@ def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: byte
                 fonts.append(_fit(draw, t, avail, int(base * 0.86), "Medium"))
         total = sum(f.size * 1.25 for f in fonts)
         y = (inner_top if style != 4 else top) + ((inner_h if style != 4 else bh) - total) / 2
-        align = {0: "right", 1: "left", 2: "center", 3: "right", 4: "left", 5: "center"}[style] if logo else ("center" if style in (2, 5) else "left")
+        align = "center" if (style in (2, 5) and not logo) else "left"
         for (t, k), f in zip(lines, fonts):
             tt = t.upper() if (k == "tag" and style in (2, 5)) else t
             tw = draw.textlength(tt, font=f)
-            tx = x + (avail - tw) / 2 if align == "center" else (right_edge - tw if align == "right" else x)
+            tx = x + (avail - tw) / 2 if align == "center" else x
             draw.text((tx, y), tt, font=f, fill=text_tag if k == "tag" else text_main if k == "main" else text_sub)
             y += f.size * 1.25
     return layer
