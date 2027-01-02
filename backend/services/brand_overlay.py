@@ -455,31 +455,27 @@ def apply_designed_headline(image_bytes: bytes, heading: str, subheading: str, l
 
 # ── Poster footers: a different look and different wording on every poster ───────────────────────────────────
 _TAGS = ("Call us today", "Get a free quote", "Talk to us", "Get in touch", "Ready when you are")
-# (tagline index or None, contact items in order). The phone number is always among them; missing items are skipped.
+# (tagline index or None, order of the contact items). Only the phone and email go on a poster, in big type (the team's choice):
+# no website or address, so the two ways to reach the business are easy to read.
 _FOOTER_TEXT = (
-    (0, ("phone", "website")), (None, ("phone", "email")), (None, ("website", "phone")), (1, ("phone", "email")),
-    (None, ("phone", "address", "website")), (2, ("website", "phone")), (3, ("phone", "address", "email")), (None, ("email", "phone", "website")),
+    (0, ("phone", "email")), (None, ("phone", "email")), (None, ("email", "phone")), (1, ("phone", "email")),
+    (None, ("phone", "email")), (2, ("email", "phone")), (3, ("phone", "email")), (None, ("email", "phone")),
 )
 
 
 def footer_lines(brand: dict, mode: int) -> list[tuple[str, str]]:
     """[(text, kind)] for one footer wording. kind is 'tag' (small lead line), 'main' (the first contact item) or 'sub'."""
-    items = {}
-    items["phone"] = str(brand.get("phone") or "").strip()
-    items["email"] = str(brand.get("email") or "").strip()
-    items["website"] = re.sub(r"^https?://(www\.)?", "", str(brand.get("website") or "").strip()).rstrip("/")
-    addr = str(brand.get("address") or "").strip()
-    items["address"] = addr if 0 < len(addr) <= 64 else ""
+    items = {"phone": str(brand.get("phone") or "").strip(), "email": str(brand.get("email") or "").strip()}
     tag, order = _FOOTER_TEXT[mode % len(_FOOTER_TEXT)]
     if tag == 0 and not items["phone"]:
         tag = 3     # "Call us today" makes no sense without a phone number: "Get in touch" instead
-    out: list[tuple[str, str]] = []
-    if tag is not None:
-        out.append((_TAGS[tag], "tag"))
-    got = [items[k] for k in order if items.get(k)]
-    if not any(items.get(k) for k in ("phone",)):   # no phone on file: fall back to whatever exists
-        got = [v for v in items.values() if v]
-    got = got[:2] if tag is not None else got[:3]
+    got = [items[k] for k in order if items[k]]
+    if not got:     # neither on file (the phone is optional in the Brand kit): the website, so the bar still says where to go
+        site = re.sub(r"^https?://(www\.)?", "", str(brand.get("website") or "").strip()).rstrip("/")
+        got = [site] if site else []
+    if not got:
+        return []
+    out: list[tuple[str, str]] = [(_TAGS[tag], "tag")] if tag is not None else []
     for i, t in enumerate(got):
         out.append((t, "main" if i == 0 else "sub"))
     return out
@@ -548,25 +544,29 @@ def designed_footer_layer(width: int, height: int, brand: dict, logo_bytes: byte
             layer.alpha_composite(tile, (right_edge - tile_w, ty)); right_edge -= tile_w + pad
     if lines:
         avail = right_edge - x
-        n = len(lines)
-        base = int(min(inner_h / max(n, 1) * 0.74, unit * 0.068))
+        # The text uses the bar's full height (a smaller margin than the logo): phone and email share one large size, the tagline is a
+        # small lead-in above them. The bar's height stays the same because the AI draws the poster to fit exactly above it.
+        tpad = int(bh * 0.08) if style == 3 else int(bh * 0.11)
+        t_top = top + tpad
+        t_h = ((bot if style == 3 else height) - top) - 2 * tpad
+        line = 1.22
+        weights = [0.55 if k == "tag" else 1.0 for _, k in lines]
+        base = min(t_h / (sum(weights) * line), unit * 0.075)
         fonts = []
-        for t, k in lines:
+        for (t, k), w in zip(lines, weights):
             if k == "tag":
-                fonts.append(_fit(draw, t.upper() if style in (2, 5) else t, avail, int(base * 0.74), "Bold", 12))
-            elif k == "main":
-                fonts.append(_fit(draw, t, avail, int(base * 1.12), "Bold"))
+                fonts.append(_fit(draw, t.upper() if style in (2, 5) else t, avail, int(base * w), "Bold", 12))
             else:
-                fonts.append(_fit(draw, t, avail, int(base * 0.86), "Medium"))
-        total = sum(f.size * 1.25 for f in fonts)
-        y = (inner_top if style != 4 else top) + ((inner_h if style != 4 else bh) - total) / 2
+                fonts.append(_fit(draw, t, avail, int(base * w), "Bold" if k == "main" else "Medium"))
+        total = sum(f.size * line for f in fonts)
+        y = t_top + (t_h - total) / 2
         align = "center" if (style in (2, 5) and not logo) else "left"
         for (t, k), f in zip(lines, fonts):
             tt = t.upper() if (k == "tag" and style in (2, 5)) else t
             tw = draw.textlength(tt, font=f)
             tx = x + (avail - tw) / 2 if align == "center" else x
             draw.text((tx, y), tt, font=f, fill=text_tag if k == "tag" else text_main if k == "main" else text_sub)
-            y += f.size * 1.25
+            y += f.size * line
     return layer
 
 

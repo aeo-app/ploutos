@@ -950,7 +950,7 @@ def logo_from_site(req: BrandLogoFromSite, user_id: str = Depends(get_current_us
 class SocialPostEdit(BaseModel):
     prompt: str = Field(..., min_length=3, max_length=300)
     channel: str = Field(..., pattern=r"^(fb|ig|li|yt|gbp)$")
-    index: int = Field(..., ge=0, le=19)
+    index: int = Field(..., ge=0)       # no upper cap: Scale calendars hold 40 posts per channel; a missing index gets a 404 below
     cycle: int = Field(default=0, ge=0, le=23)
     post: dict
 
